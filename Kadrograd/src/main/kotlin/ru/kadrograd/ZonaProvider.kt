@@ -290,16 +290,16 @@ class ZonaProvider(baseUrl: String) : QualityProvider() {
     }.getOrNull() ?: System.currentTimeMillis()
 
     private suspend fun transport(origins: List<String>, path: String, query: String, time: Long): String {
-        for (origin in origins) {
-            try {
-                val q = query + "&client_time=" + ZonaTransport.clientTime(time, ua)
-                val response = SourceHttp.get("Zona", "$origin$path?q=${escaped(ZonaTransport.encode(q))}",
-                    referer = "https://kinoserial.online/", headers = headers, timeoutSeconds = 6)
-                return ZonaTransport.decode(response.text)
-            } catch (cancelled: CancellationException) { throw cancelled }
-              catch (_: Exception) { /* The second official endpoint may be reachable in this network. */ }
-        }
-        error("видеосервер не ответил или недоступен через эту сеть")
+        val q = query + "&client_time=" + ZonaTransport.clientTime(time, ua)
+        val requestHeaders = headers + ("Referer" to "https://kinoserial.online/")
+        return firstReachable(origins, alternateDelayMillis = 900) { origin ->
+            val url = "$origin$path?q=${escaped(ZonaTransport.encode(q))}"
+            SourceHttp.readEndpoint(url, requestHeaders, timeoutSeconds = 6) { response ->
+                val body = response.body.source()
+                require(!body.request(4_000_001)) { "Oversized video source response" }
+                ZonaTransport.decode(body.readUtf8())
+            }
+        } ?: error("видеосервер не ответил или недоступен через эту сеть")
     }
     private suspend fun clock(): Long = firstReachable(videoApiOrigins) { origin ->
         SourceHttp.readEndpoint("$origin/getTime",headers,4) { serverTime(it.header("Date")) }

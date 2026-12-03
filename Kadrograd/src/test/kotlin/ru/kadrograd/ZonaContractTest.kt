@@ -203,6 +203,25 @@ class ZonaContractTest {
         catch (expected: ErrorLoadingException) { assertTrue(expected.message.orEmpty().contains("видеоссылок")) }
         assertTrue(links.isEmpty())
     }
+    @Test fun backupVideoApiCanReturnStreamsBeforeThePrimaryTimesOut() = runBlocking {
+        setup(streamBody = """[{"url":"$base/1080.mp4","resolution":"1080p","translation":"Дубляж"}]""")
+        val previous = reply
+        provider.videoApiOrigins = listOf(base, "$base/backup")
+        provider.sourceBudgetMillis = 4_000
+        headerDelay = { request -> if (request.url.encodedPath == "/getVideoSources") 8_000 else 0 }
+        reply = { request -> when (request.url.encodedPath) {
+            "/backup/getVideoSources" -> 200 to encoded(
+                """{"data":[{"video_source_type_id":3,"kinopoisk_id":412344,"episode_key":"S01E01","download_link_key":"7179-title"}]}"""
+            )
+            "/1080.mp4" -> 206 to "\u0000\u0000\u0000 ftypisom"
+            else -> previous(request)
+        } }
+        val links = mutableListOf<ExtractorLink>()
+        assertTrue(provider.loadLinks(stored(), false, {}, links::add))
+        assertEquals(1080, links.single().quality)
+        assertTrue(requests.any { it.url.encodedPath == "/backup/getVideoSources" })
+    }
+
     @Test fun slowAlternateSourcesDoNotDiscardVerifiedFullHd() = runBlocking {
         setup(streamBody = """[{"url":"$base/1080.mp4","resolution":"1080p"},{"url":"$base/slow.mp4","resolution":"720p"}]""")
         val previous = reply
