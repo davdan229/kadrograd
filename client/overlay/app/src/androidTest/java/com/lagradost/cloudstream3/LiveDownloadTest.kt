@@ -8,7 +8,10 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.FileDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.preference.PreferenceManager
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
@@ -26,16 +29,21 @@ import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.File
+import java.util.concurrent.atomic.AtomicLong
 
 /** Opt-in full transfer, kept separate from deterministic fixture checks. */
 class LiveDownloadTest {
     @Test fun fullSelectedMovieDownloadsAndSeeksLocally() = runBlocking<Unit> {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
-        val query = InstrumentationRegistry.getArguments().getString("movieQuery").orEmpty()
-        val sourceName = InstrumentationRegistry.getArguments().getString("sourceName").orEmpty().ifBlank { "Кадроград · Zona" }
-        val episodeNumber = InstrumentationRegistry.getArguments().getString("episodeNumber")?.toIntOrNull()
-        val keepOnFailure = InstrumentationRegistry.getArguments().getString("keepOnFailure") == "true"
+        val arguments = InstrumentationRegistry.getArguments()
+        val query = arguments.getString("movieQuery").orEmpty()
+        val sourceName = arguments.getString("sourceName").orEmpty().ifBlank { "Кадроград · Zona" }
+        val episodeNumber = arguments.getString("episodeNumber")?.toIntOrNull()
+        val movieYear = arguments.getString("movieYear")?.toIntOrNull()
+        val movieVoice = arguments.getString("movieVoice")?.takeIf(String::isNotBlank)
+        val expectedHeight = arguments.getString("expectedHeight")?.toIntOrNull()
+        val keepOnFailure = arguments.getString("keepOnFailure") == "true"
         require(query.isNotBlank()) { "movieQuery is required for the opt-in live transfer" }
         val directory = File(context.getExternalFilesDir(null), "live-download-${System.nanoTime()}").apply { mkdirs() }
         val id = -75184910
@@ -68,8 +76,20 @@ class LiveDownloadTest {
                     }
                 }.build()
                 assertTrue(provider.hasDownloadSupport)
-                val hit = checkNotNull(provider.search(query)?.firstOrNull { it.name.equals(query, true) }) { "Exact movie not found" }
-                val title = checkNotNull(provider.load(hit.url))
+                val matches = provider.search(query).orEmpty().filter { it.name.equals(query, true) }
+                val title = checkNotNull(if (movieYear == null) {
+                    matches.firstOrNull()?.let { provider.load(it.url) }
+                } else {
+                    var exact: LoadResponse? = null
+                    for (match in matches) {
+                        val candidate = provider.load(match.url)
+                        if (candidate?.year == movieYear) {
+                            exact = candidate
+                            break
+                        }
+                    }
+                    exact
+                }) { "Exact movie not found" }
                 val selectedEpisode = when (title) {
                     is MovieLoadResponse -> null
                     is AnimeLoadResponse -> title.episodes.values.flatten().single { it.episode == episodeNumber }
@@ -81,16 +101,19 @@ class LiveDownloadTest {
                 provider.loadLinks(data, false, {}, links::add)
                 val choices = DownloadChoices.select(links)
                 android.util.Log.i("KadrogradDownloadTest", "Available choices: ${choices.map { Triple(it.quality, it.type, it.name) }}")
-                val height = InstrumentationRegistry.getArguments().getString("movieQuality")?.toIntOrNull() ?: 1080
-                val format = when (InstrumentationRegistry.getArguments().getString("movieFormat")) {
+                val height = arguments.getString("movieQuality")?.toIntOrNull() ?: 1080
+                val format = when (arguments.getString("movieFormat")) {
                     "dash" -> ExtractorLinkType.DASH
                     "hls" -> ExtractorLinkType.M3U8
                     "mp4" -> ExtractorLinkType.VIDEO
                     else -> null
                 }
-                val selected = choices.firstOrNull { it.quality == height &&
-                    (if (format != null) it.type == format else it.type in setOf(ExtractorLinkType.DASH, ExtractorLinkType.M3U8)) }
+                val selected = choices.firstOrNull {
+                    it.quality == height && (if (format == null) it.type in setOf(ExtractorLinkType.DASH, ExtractorLinkType.M3U8) else it.type == format) &&
+                        (movieVoice == null || DownloadChoices.batchChoice(it)?.voice.equals(movieVoice, ignoreCase = true))
+                }
                     ?: error("No selected stream at $height; available=${choices.map { it.quality to it.type }}")
+                android.util.Log.i("KadrogradDownloadTest", "Selected exact stream: ${selected.name}")
                 val episode = DownloadObjects.DownloadEpisodeMetadata(id, id, "Full transfer", provider.name,
                     null, null, selectedEpisode?.season, selectedEpisode?.episode, title.type)
                 val downloaded = withTimeout(15 * 60_000L) {
@@ -100,18 +123,22 @@ class LiveDownloadTest {
                 val saved = checkNotNull(VideoDownloadManager.getDownloadFileInfo(context, id))
                 assertEquals(saved.fileLength, saved.totalBytes)
                 assertTrue(saved.fileLength > 10_000_000)
+                assertTrue(saved.path.scheme in setOf("content", "file"))
                 android.util.Log.i("KadrogradDownloadTest", "Saved media bytes=${saved.fileLength}")
                 var player: ExoPlayer? = null
                 val reader = ImageReader.newInstance(1920, 1080, ImageFormat.PRIVATE, 3)
                 val rendered = CompletableDeferred<Unit>()
+                val frameTimestampUs = AtomicLong(-1)
                 try {
                     instrumentation.runOnMainSync {
                         reader.setOnImageAvailableListener({ it.acquireLatestImage()?.close() }, Handler(Looper.getMainLooper()))
-                        player = ExoPlayer.Builder(context).build().apply {
+                        val localMedia = DefaultMediaSourceFactory(DefaultDataSource.Factory(context) { FileDataSource() })
+                        player = ExoPlayer.Builder(context).setMediaSourceFactory(localMedia).build().apply {
                             addListener(object : Player.Listener {
                                 override fun onRenderedFirstFrame() { rendered.complete(Unit) }
                                 override fun onPlayerError(error: PlaybackException) { rendered.completeExceptionally(error) }
                             })
+                            setVideoFrameMetadataListener { timestampUs, _, _, _ -> frameTimestampUs.set(timestampUs) }
                             setVideoSurface(reader.surface)
                             setMediaItem(MediaItem.fromUri(saved.path))
                             prepare()
@@ -128,7 +155,10 @@ class LiveDownloadTest {
                                 exo.duration >= (minutes - 3).coerceAtLeast(1) * 60_000L)
                         }
                         val video = checkNotNull(exo.videoFormat) { "CloudStream could not read the saved video format" }
-                        assertEquals(1, exo.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }.sumOf { it.length })
+                        val audioTracks = exo.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+                        assertEquals(1, audioTracks.sumOf { it.length })
+                        assertTrue("The saved audio track is not selected", audioTracks.single().isTrackSelected(0))
+                        if (expectedHeight != null) assertEquals(expectedHeight, video.height)
                         Regex("""(\d+)×(\d+)""").find(selected.name)?.destructured?.let { (width, height) ->
                             assertEquals(width.toInt(), video.width)
                             assertEquals(height.toInt(), video.height)
@@ -136,13 +166,16 @@ class LiveDownloadTest {
                         android.util.Log.i("KadrogradDownloadTest", "Completed full media: ${saved.fileLength} bytes, durationMs=${exo.duration}, resolution=${video.width}x${video.height}")
                         assertTrue(exo.isCurrentMediaItemSeekable)
                         exo.seekTo((exo.duration - 10_000).coerceAtLeast(0))
+                        exo.play()
                     }
                     withTimeout(20_000) {
                         while (true) {
                             var ready = false
                             instrumentation.runOnMainSync {
                                 player?.playerError?.let { throw AssertionError("Saved movie seek failed", it) }
-                                ready = player?.playbackState == Player.STATE_READY && player!!.currentPosition >= player!!.duration - 15_000
+                                val exo = checkNotNull(player)
+                                ready = exo.playbackState == Player.STATE_READY && exo.currentPosition >= exo.duration - 15_000 &&
+                                    frameTimestampUs.get() >= (exo.duration - 15_000) * 1_000
                             }
                             if (ready) break
                             delay(100)

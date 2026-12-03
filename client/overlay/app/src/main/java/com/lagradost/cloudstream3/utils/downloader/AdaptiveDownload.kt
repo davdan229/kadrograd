@@ -405,6 +405,9 @@ object AdaptiveDownload {
                         }
                     }
                 }
+                if (!stopped && stream.file.lengthOrThrow() != length) {
+                    throw IOException("The saved file size differs from the completed export")
+                }
             }
             coroutineContext.ensureActive()
             if (stopped || metadata.type == DownloadType.IsStopped) return@withContext DownloadStatus(false, false, true)
