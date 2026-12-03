@@ -1,6 +1,7 @@
 package ru.kadrograd
 
 import com.lagradost.cloudstream3.MovieLoadResponse
+import com.lagradost.cloudstream3.MovieSearchResponse
 import com.lagradost.cloudstream3.AnimeLoadResponse
 import com.lagradost.cloudstream3.TvSeriesLoadResponse
 import com.lagradost.cloudstream3.TvType
@@ -135,6 +136,8 @@ class SourceInspectionCheck {
                 assertTrue("No exact movie match for $query", cards.isNotEmpty())
                 var matchedYear = false
                 for (card in cards) {
+                    val cardYear = (card as? MovieSearchResponse)?.year
+                    if (year != null && cardYear != null && cardYear != year) continue
                     val movie = api.load(card.url) as MovieLoadResponse
                     if (year != null && movie.year != year) continue
                     matchedYear = true
@@ -150,6 +153,7 @@ class SourceInspectionCheck {
                         }
                         println("Full HD estimate: durationMinutes=${movie.duration}, mediaBytes=$estimate")
                     }
+                    if (year != null) break
                 }
                 assertTrue("No exact movie match for $query in $year", matchedYear)
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
