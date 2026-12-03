@@ -38,6 +38,7 @@ class LiveDownloadTest {
         val context = instrumentation.targetContext
         val arguments = InstrumentationRegistry.getArguments()
         val query = arguments.getString("movieQuery").orEmpty()
+        val movieUrl = arguments.getString("movieUrl")?.takeIf(String::isNotBlank)
         val sourceName = arguments.getString("sourceName").orEmpty().ifBlank { "Кадроград · Zona" }
         val episodeNumber = arguments.getString("episodeNumber")?.toIntOrNull()
         val movieYear = arguments.getString("movieYear")?.toIntOrNull()
@@ -76,20 +77,16 @@ class LiveDownloadTest {
                     }
                 }.build()
                 assertTrue(provider.hasDownloadSupport)
-                val matches = provider.search(query).orEmpty().filter { it.name.equals(query, true) }
-                val title = checkNotNull(if (movieYear == null) {
-                    matches.firstOrNull()?.let { provider.load(it.url) }
+                val title = checkNotNull(if (movieUrl != null) {
+                    provider.load(movieUrl)
                 } else {
-                    var exact: LoadResponse? = null
-                    for (match in matches) {
-                        val candidate = provider.load(match.url)
-                        if (candidate?.year == movieYear) {
-                            exact = candidate
-                            break
+                    provider.search(query).orEmpty().asSequence().filter { it.name.equals(query, true) }
+                        .firstNotNullOfOrNull { match ->
+                            provider.load(match.url)?.takeIf { movieYear == null || it.year == movieYear }
                         }
-                    }
-                    exact
                 }) { "Exact movie not found" }
+                assertTrue("Unexpected title: ${title.name}", title.name.equals(query, true))
+                movieYear?.let { assertEquals("Unexpected catalog year", it, title.year) }
                 val selectedEpisode = when (title) {
                     is MovieLoadResponse -> null
                     is AnimeLoadResponse -> title.episodes.values.flatten().single { it.episode == episodeNumber }
