@@ -120,14 +120,18 @@ class SourceInspectionCheck {
         val queries = (System.getenv("KADROGRAD_INSPECT_TITLES") ?: System.getenv("KADROGRAD_INSPECT_TITLE"))
             .orEmpty().lineSequence().map(String::trim).filter(String::isNotEmpty).distinct().take(25).toList()
         assumeTrue("Set KADROGRAD_INSPECT_TITLE or KADROGRAD_INSPECT_TITLES to run source inspections", queries.isNotEmpty())
-        val api = ZonaProvider("https://w1.zona.im")
+        val api: MainAPI = when (System.getenv("KADROGRAD_MOVIE_SOURCE") ?: "zona") {
+            "zona" -> ZonaProvider("https://w1.zona.im")
+            "filmix" -> FilmixProvider("https://filmix.gg")
+            else -> error("Unknown movie source")
+        }
         val filmTypes = setOf(TvType.Movie, TvType.Cartoon, TvType.AnimeMovie)
         val year = System.getenv("KADROGRAD_INSPECT_YEAR")?.toIntOrNull()
         val estimateFullHd = System.getenv("KADROGRAD_ESTIMATE_FULL_HD") == "1"
         val failures = mutableListOf<String>()
         for (query in queries) {
             try {
-                val cards = api.search(query).filter { it.type in filmTypes && it.name.equals(query, ignoreCase = true) }
+                val cards = api.search(query).orEmpty().filter { it.type in filmTypes && it.name.equals(query, ignoreCase = true) }
                 assertTrue("No exact movie match for $query", cards.isNotEmpty())
                 var matchedYear = false
                 for (card in cards) {
@@ -137,7 +141,7 @@ class SourceInspectionCheck {
                     val links = mutableListOf<ExtractorLink>()
                     assertTrue(api.loadLinks(movie.dataUrl, false, {}, links::add))
                     println("${movie.name} (${movie.year}) ${card.url}: ${links.map { it.quality to it.name }.distinct()}")
-                    if (estimateFullHd) {
+                    if (estimateFullHd && api is ZonaProvider) {
                         val fullHd = links.filter { it.quality == 1080 && it.type == ExtractorLinkType.DASH }
                         val link = fullHd.firstOrNull { ZonaTracks.context(it)?.voices?.size == 1 } ?: fullHd.firstOrNull()
                         val estimate = link?.let {
