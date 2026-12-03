@@ -40,6 +40,7 @@ class LiveDownloadTest {
         val query = arguments.getString("movieQuery").orEmpty()
         val movieUrl = arguments.getString("movieUrl")?.takeIf(String::isNotBlank)
         val sourceName = arguments.getString("sourceName").orEmpty().ifBlank { "Кадроград · Zona" }
+        val seasonNumber = arguments.getString("seasonNumber")?.toIntOrNull()
         val episodeNumber = arguments.getString("episodeNumber")?.toIntOrNull()
         val movieYear = arguments.getString("movieYear")?.toIntOrNull()
         val movieVoice = arguments.getString("movieVoice")?.takeIf(String::isNotBlank)
@@ -87,11 +88,14 @@ class LiveDownloadTest {
                 }) { "Exact movie not found" }
                 assertTrue("Unexpected title: ${title.name}", title.name.equals(query, true))
                 movieYear?.let { assertEquals("Unexpected catalog year", it, title.year) }
-                val selectedEpisode = when (title) {
-                    is MovieLoadResponse -> null
-                    is AnimeLoadResponse -> title.episodes.values.flatten().single { it.episode == episodeNumber }
-                    is TvSeriesLoadResponse -> title.episodes.single { it.episode == episodeNumber }
+                val episodes = when (title) {
+                    is MovieLoadResponse -> emptyList()
+                    is AnimeLoadResponse -> title.episodes.values.flatten()
+                    is TvSeriesLoadResponse -> title.episodes
                     else -> error("Unsupported title")
+                }
+                val selectedEpisode = if (title is MovieLoadResponse) null else episodes.single {
+                    it.episode == episodeNumber && (seasonNumber == null || it.season == seasonNumber)
                 }
                 val data = (title as? MovieLoadResponse)?.dataUrl ?: checkNotNull(selectedEpisode).data
                 val links = mutableListOf<ExtractorLink>()

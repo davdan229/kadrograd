@@ -65,9 +65,14 @@ verify_live_transfer() {
   timeout 1020 python3 - <<'PY' | tee "$results/live-transfer.txt" || status=1
 import os, shlex, subprocess, sys
 args = ['am', 'instrument', '-w', '-r', '-e', 'movieQuery', os.environ['KADROGRAD_MOVIE_QUERY'],
+        '-e', 'movieUrl', os.environ.get('KADROGRAD_MOVIE_URL') or '',
+        '-e', 'movieYear', os.environ.get('KADROGRAD_MOVIE_YEAR') or '',
+        '-e', 'movieVoice', os.environ.get('KADROGRAD_MOVIE_VOICE') or '',
         '-e', 'movieQuality', os.environ.get('KADROGRAD_MOVIE_QUALITY') or '1080',
+        '-e', 'expectedHeight', os.environ.get('KADROGRAD_EXPECTED_HEIGHT') or '',
         '-e', 'movieFormat', os.environ.get('KADROGRAD_MOVIE_FORMAT') or 'auto',
         '-e', 'sourceName', os.environ.get('KADROGRAD_SOURCE_NAME') or 'Кадроград · Zona',
+        '-e', 'seasonNumber', os.environ.get('KADROGRAD_SEASON_NUMBER') or '',
         '-e', 'episodeNumber', os.environ.get('KADROGRAD_EPISODE_NUMBER') or '',
         '-e', 'class', 'com.lagradost.cloudstream3.LiveDownloadTest',
         'ru.kadrograd.cloudstream.test/androidx.test.runner.AndroidJUnitRunner']

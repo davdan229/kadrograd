@@ -31,13 +31,29 @@ on:
         options: [all, ui, home, transfer, seek]
         default: all
       movie_query:
-        description: 'Exact movie title for an opt-in full Zona transfer'
+        description: 'Exact title for an opt-in full transfer'
+        required: false
+        type: string
+      movie_url:
+        description: 'Exact catalog card URL when search is not part of this check'
+        required: false
+        type: string
+      movie_year:
+        description: 'Catalog year of the selected release'
+        required: false
+        type: string
+      movie_voice:
+        description: 'Exact label of the selected voice'
         required: false
         type: string
       movie_quality:
         description: 'Selected quality for the opt-in transfer'
         required: false
         default: '1080'
+        type: string
+      expected_height:
+        description: 'Exact decoded frame height when known'
+        required: false
         type: string
       movie_format:
         description: 'Media format for the opt-in transfer'
@@ -50,6 +66,10 @@ on:
         required: false
         type: string
         default: 'Кадроград · Zona'
+      season_number:
+        description: 'Season number to use when episode numbers repeat'
+        required: false
+        type: string
       episode_number:
         description: 'Episode number for a series or anime transfer'
         required: false
@@ -178,9 +198,14 @@ jobs:
           KADROGRAD_ANDROID_API: ${{ inputs.android_api || '35' }}
           KADROGRAD_CHECK_SUITE: ${{ inputs.check_suite || 'all' }}
           KADROGRAD_MOVIE_QUERY: ${{ inputs.movie_query }}
+          KADROGRAD_MOVIE_URL: ${{ inputs.movie_url }}
+          KADROGRAD_MOVIE_YEAR: ${{ inputs.movie_year }}
+          KADROGRAD_MOVIE_VOICE: ${{ inputs.movie_voice }}
           KADROGRAD_MOVIE_QUALITY: ${{ inputs.movie_quality }}
+          KADROGRAD_EXPECTED_HEIGHT: ${{ inputs.expected_height }}
           KADROGRAD_MOVIE_FORMAT: ${{ inputs.movie_format }}
           KADROGRAD_SOURCE_NAME: ${{ inputs.source_name }}
+          KADROGRAD_SEASON_NUMBER: ${{ inputs.season_number }}
           KADROGRAD_EPISODE_NUMBER: ${{ inputs.episode_number }}
         run: bash client/run_android_checks.sh .client-work/upstream
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
