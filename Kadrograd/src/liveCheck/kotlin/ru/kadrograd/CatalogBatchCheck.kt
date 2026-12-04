@@ -21,6 +21,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.net.URI
+import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.ConcurrentLinkedQueue
 
@@ -143,6 +144,7 @@ class CatalogBatchCheck {
                 }
                 val mal = title.getMalId()
                 report("stage" to "card", "card" to cardId, "row" to index, "title" to title.name, "year" to title.year,
+                    "durationMinutes" to title.duration,
                     "type" to title.type.name, "posterResponded" to poster, "episodes" to episodes.size,
                     "malId" to (mal?.toIntOrNull()?.toString() ?: readIdFromString(mal)[SimklSyncServices.Mal]),
                     "kpId" to if (provider is ZonaProvider) episodes.firstOrNull()?.third?.let {
@@ -168,12 +170,16 @@ class CatalogBatchCheck {
                         reason = (failure as? ErrorLoadingException)?.message
                         failure.javaClass.simpleName
                     }
+                    val dashTimelines = mutableMapOf<String, Map<String, Any?>>()
                     val observations = links.distinctBy { it.url }.map { link ->
                         val context = ZonaTracks.context(link)
                         val mp4 = if (link.type == ExtractorLinkType.VIDEO && !link.url.substringBefore('?').endsWith(".webm", true)) {
                             SourceHttp.probeMp4(link.url, link.referer, link.headers)
                         } else null
                         val dimensions = context?.let { ZonaTracks.Variant(it.width, it.height) } ?: mp4?.variant
+                        val timeline = context?.takeIf { it.kind == "zona-dash-v1" }?.let { dash ->
+                            dashTimelines.getOrPut(dash.media) { dashTimeline(dash) }
+                        }
                         val verification = when {
                             context != null -> "provider_sample"
                             mp4 != null -> "mp4_sample"
@@ -181,7 +187,7 @@ class CatalogBatchCheck {
                             else -> "published_link"
                         }
                         mapOf("type" to link.type.name, "quality" to link.quality, "label" to link.name,
-                            "width" to dimensions?.width, "height" to dimensions?.height,
+                            "width" to dimensions?.width, "height" to dimensions?.height, "timeline" to timeline,
                             "qualityMatchesDimensions" to dimensions?.let { it.playbackQuality == link.quality },
                             "voices" to context?.voices?.values?.distinct(), "verification" to verification)
                     }
@@ -196,6 +202,42 @@ class CatalogBatchCheck {
             }
         }
     }
+
+    private suspend fun dashTimeline(context: ZonaTracks.Context): Map<String, Any?> = try {
+        SourceHttp.readEndpoint(context.transform(context.media), mapOf("User-Agent" to context.agent), 5) { response ->
+            val source = response.body.source()
+            require(!source.request(2_000_001)) { "DASH manifest exceeds the audit limit" }
+            val document = ZonaTracks.manifest(source.readUtf8())
+            val root = document.getElementsByTag("MPD").firstOrNull()
+            val period = document.getElementsByTag("Period").singleOrNull()
+            val declared = root?.attr("mediaPresentationDuration")?.takeIf(String::isNotBlank)
+                ?: period?.attr("duration")?.takeIf(String::isNotBlank)
+            val trackEnds = document.getElementsByTag("SegmentTemplate").mapNotNull { template ->
+                val scale = template.attr("timescale").toLongOrNull() ?: 1L
+                if (scale <= 0) return@mapNotNull null
+                val segments = template.getElementsByTag("S")
+                if (segments.isEmpty()) return@mapNotNull null
+                var end = 0L
+                for (segment in segments) {
+                    val count = (segment.attr("r").toLongOrNull() ?: 0L) + 1L
+                    val length = segment.attr("d").toLongOrNull() ?: return@mapNotNull null
+                    if (count < 1 || length <= 0) return@mapNotNull null
+                    val start = segment.attr("t").toLongOrNull() ?: end
+                    end = Math.addExact(start, Math.multiplyExact(length, count))
+                }
+                val offset = template.attr("presentationTimeOffset").toLongOrNull() ?: 0L
+                ((end.toDouble() - offset) * 1_000 / scale).toLong()
+            }.distinct().sorted()
+            val durationMs = declared?.let {
+                val value = Regex("([.,]\\d{9})\\d+(?=S$)").replace(it, "$1")
+                runCatching { Duration.parse(value).toMillis() }.getOrNull()
+            }
+            mapOf("declaredMs" to durationMs, "trackEndsMs" to trackEnds,
+                "declared" to declared?.take(48)?.takeIf { it.matches(Regex("[0-9A-Za-z.,+ -]+")) })
+        }
+    } catch (failure: java.io.IOException) { mapOf("status" to failure.javaClass.simpleName) }
+      catch (_: IllegalArgumentException) { mapOf("status" to "invalid_manifest") }
+      catch (_: ArithmeticException) { mapOf("status" to "invalid_timeline") }
 
     private suspend fun hlsSample(link: ExtractorLink): String {
         val headers = link.headers + if (link.referer.isBlank()) emptyMap() else mapOf("Referer" to link.referer)

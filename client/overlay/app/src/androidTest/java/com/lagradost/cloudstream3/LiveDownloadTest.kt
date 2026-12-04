@@ -152,13 +152,15 @@ class LiveDownloadTest {
                     instrumentation.runOnMainSync {
                         val exo = checkNotNull(player)
                         exo.pause()
+                        android.util.Log.i("KadrogradDownloadTest",
+                            "Saved media durationMs=${exo.duration}, catalogMinutes=${title.duration}, expectedSeconds=$expectedDuration")
                         if (expectedDuration != null) {
                             assertEquals("Unexpected saved duration", expectedDuration.toDouble(),
                                 exo.duration / 1_000.0, 5.0)
                         } else {
                             assertTrue(exo.duration > (if (selectedEpisode == null) 60 else 15) * 60_000L)
                             title.duration?.takeIf { it > 0 }?.let { minutes ->
-                                assertTrue("The saved movie ends before its catalog duration",
+                                assertTrue("Saved duration ${exo.duration} ms is shorter than catalog duration $minutes min",
                                     exo.duration >= (minutes - 3).coerceAtLeast(1) * 60_000L)
                             }
                         }
