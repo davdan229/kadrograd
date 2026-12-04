@@ -61,9 +61,11 @@ class CatalogBatchCheck {
         fun report(vararg fields: Pair<String, Any?>) {
             println("Catalog audit: " + (mapOf("source" to source, "network" to network, "started" to started) + fields).toJson())
         }
-        val exactCard = System.getenv("KADROGRAD_AUDIT_CARD")?.takeIf(String::isNotBlank)
+        val exactCards = System.getenv("KADROGRAD_AUDIT_CARD").orEmpty().lineSequence()
+            .map(String::trim).filter(String::isNotEmpty).distinct().toList()
+        require(exactCards.size <= 10) { "Select up to ten public card references, one per line" }
         require(pages == 1 || inventoryOnly) { "Select inventory-only mode to list multiple pages" }
-        require(!inventoryOnly || exactCard == null) { "Inventory mode lists catalog pages" }
+        require(!inventoryOnly || exactCards.isEmpty()) { "Inventory mode lists catalog pages" }
         val origin = URI(provider.mainUrl)
         suspend fun catalogPage(number: Int): Pair<List<Pair<String, String>>, Boolean> {
             val pageRequest = MainPageRequest(request.name, request.data, request.horizontalImages)
@@ -108,9 +110,11 @@ class CatalogBatchCheck {
                 "endReached" to endReached)
             return@runBlocking
         }
-        val cards = if (exactCard != null) {
-            val ref = requireNotNull(cardReference(source, exactCard)) { "Expected a public card reference for $source" }
-            listOf(IndexedValue(0, ref to (provider.mainUrl.trimEnd('/') + exactCard)))
+        val cards = if (exactCards.isNotEmpty()) {
+            exactCards.map { exactCard ->
+                val ref = requireNotNull(cardReference(source, exactCard)) { "Expected a public card reference for $source" }
+                ref to (provider.mainUrl.trimEnd('/') + exactCard)
+            }.distinctBy { it.first }.withIndex().toList()
         } else {
             val (catalog, _) = catalogPage(page)
             require(row in catalog.indices || (row == 0 && catalog.isEmpty())) { "Catalog row is not available on this page" }
