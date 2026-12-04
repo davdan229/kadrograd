@@ -14,6 +14,7 @@ class AdaptiveSizeEstimateTest {
         val size = AdaptiveSizeEstimate()
         size.observe("https://cdn.example/movie.mpd", dash(2_000_000))
         assertEquals(1_436_400_000L, size.bytes)
+        assertEquals(5_400_000L, size.durationMs)
         size.observe("https://cdn.example/movie.mpd", dash(8_000_000))
         assertEquals(1_436_400_000L, size.bytes)
     }
@@ -22,6 +23,7 @@ class AdaptiveSizeEstimateTest {
         val size = AdaptiveSizeEstimate()
         size.observe("https://cdn.example/movie.mpd", dash(0))
         assertEquals(0L, size.bytes)
+        assertEquals(5_400_000L, size.durationMs)
         size.observe("https://cdn.example/video.m3u8", "#EXTM3U\n#EXTINF:8,\npart.ts\n#EXT-X-ENDLIST\n")
         assertEquals(0L, size.bytes)
     }

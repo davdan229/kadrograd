@@ -265,6 +265,7 @@ object AdaptiveDownload {
         val mediaSource = DefaultMediaSourceFactory(dataSource)
         val sourceVideo = java.util.concurrent.atomic.AtomicReference<Format>()
         val sourceDuration = AtomicLong(C.TIME_UNSET)
+        val lastVideoSample = AtomicLong(C.TIME_UNSET)
         val loader = CompressedWebmAssetLoader.wrap(
             ExoPlayerAssetLoader.Factory(context, DefaultDecoderFactory.Builder(context).build(), Clock.DEFAULT, mediaSource),
             sourceVideo::set,
@@ -273,18 +274,20 @@ object AdaptiveDownload {
         val finished = CompletableDeferred<Unit>()
         val transformer = Transformer.Builder(context)
             .setAssetLoaderFactory(loader)
-            .setMuxerFactory(AdaptiveMuxer.Factory(container, sourceVideo::get))
+            .setMuxerFactory(AdaptiveMuxer.Factory(container, sourceVideo::get) { timeUs ->
+                lastVideoSample.accumulateAndGet(timeUs, ::maxOf)
+            })
             .setEncoderFactory(copyOnlyEncoder)
             // Transformer assumes a local export and aborts after a 10-second sample gap on phones.
             // Remote transfers and an explicit pause need their own cancellable inactivity limit.
             .setMaxDelayBetweenMuxerSamplesMs(C.TIME_UNSET)
             .addListener(object : Transformer.Listener {
                 override fun onCompleted(composition: Composition, exportResult: ExportResult) {
-                    val expectedMs = sourceDuration.get().takeIf { it > 0 }?.div(1_000)
-                    val savedMs = exportResult.approximateDurationMs
+                    val expectedMs = estimate.durationMs.takeIf { it > 0 } ?: sourceDuration.get().takeIf { it > 0 }?.div(1_000)
+                    val savedMs = lastVideoSample.get().takeIf { it >= 0 }?.div(1_000)
                     if (exportResult.videoFrameCount <= 0 || exportResult.audioMimeType == null) {
                         finished.completeExceptionally(IOException("Downloaded stream has no video or audio"))
-                    } else if (expectedMs != null && savedMs >= 0 && expectedMs - savedMs > END_TIMESTAMP_TOLERANCE_MS) {
+                    } else if (expectedMs != null && savedMs != null && expectedMs - savedMs > END_TIMESTAMP_TOLERANCE_MS) {
                         finished.completeExceptionally(IncompleteTransfer(expectedMs, savedMs))
                     } else finished.complete(Unit)
                 }
@@ -444,8 +447,8 @@ object AdaptiveDownload {
             logError(error)
             metadata.type = DownloadType.IsFailed
             incomplete = error is IncompleteTransfer
-            // Same-stream retries already happened inside the data source. Only network failures
-            // are eligible for a separately verified link with the same voice and dimensions.
+            // Same-stream retries already happened inside the data source. A network failure or
+            // early end can use a separately verified link with the same voice and dimensions.
             val unavailableSource = incomplete || error is SocketTimeoutException ||
                 (error is ExportException && error.errorCode in setOf(
                     ExportException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,

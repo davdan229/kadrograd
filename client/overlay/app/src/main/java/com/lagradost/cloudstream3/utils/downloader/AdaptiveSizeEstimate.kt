@@ -8,6 +8,8 @@ import java.net.URI
 internal class AdaptiveSizeEstimate {
     @Volatile var bytes: Long = 0
         private set
+    @Volatile var durationMs: Long = 0
+        private set
     private var hlsBitrate = 0L
     private var hlsVideo: String? = null
 
@@ -21,6 +23,7 @@ internal class AdaptiveSizeEstimate {
             if (periods.size != 1) return
             val seconds = duration(mpd.attr("mediaPresentationDuration"))
                 ?: duration(periods[0].attr("duration")) ?: return
+            if (mpd.attr("type") != "dynamic") durationMs = milliseconds(seconds)
             val tracks = periods[0].getElementsByTag("AdaptationSet").filter {
                 it.attr("contentType") in setOf("audio", "video") ||
                     it.getElementsByTag("Representation").any { r -> r.hasAttr("width") || r.attr("mimeType").startsWith("audio/") }
@@ -40,10 +43,14 @@ internal class AdaptiveSizeEstimate {
                     ?.let { URI(url).resolve(it).toString().substringBefore('#') }
             } else if (url.substringBefore('#') == hlsVideo && lines.any { it == "#EXT-X-ENDLIST" }) {
                 val seconds = lines.filter { it.startsWith("#EXTINF:") }.sumOf { it.substringAfter(':').substringBefore(',').toDoubleOrNull() ?: 0.0 }
+                durationMs = milliseconds(seconds)
                 bytes = estimate(seconds, hlsBitrate)
             }
         }
     }
+
+    private fun milliseconds(seconds: Double): Long =
+        (seconds * 1_000).takeIf { it.isFinite() && it > 0 }?.toLong() ?: 0L
 
     private fun estimate(seconds: Double, bitrate: Long): Long {
         val value = seconds * bitrate / 8.0

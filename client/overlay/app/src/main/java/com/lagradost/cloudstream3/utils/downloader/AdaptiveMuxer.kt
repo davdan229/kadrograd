@@ -14,9 +14,10 @@ import java.nio.ByteBuffer
 
 /** Selects the container from the actual track formats, before the first sample. */
 internal class AdaptiveMuxer(private val path: String, private val container: (String) -> Unit,
-    private val sourceVideo: () -> Format?) : Muxer {
-    class Factory(private val container: (String) -> Unit, private val sourceVideo: () -> Format?) : Muxer.Factory {
-        override fun create(path: String): Muxer = AdaptiveMuxer(path, container, sourceVideo)
+    private val sourceVideo: () -> Format?, private val onVideoSample: (Long) -> Unit) : Muxer {
+    class Factory(private val container: (String) -> Unit, private val sourceVideo: () -> Format?,
+        private val onVideoSample: (Long) -> Unit) : Muxer.Factory {
+        override fun create(path: String): Muxer = AdaptiveMuxer(path, container, sourceVideo, onVideoSample)
         override fun getSupportedSampleMimeTypes(trackType: Int): ImmutableList<String> =
             when (trackType) {
                 C.TRACK_TYPE_VIDEO -> ImmutableList.of(MimeTypes.VIDEO_VP8, MimeTypes.VIDEO_VP9, MimeTypes.VIDEO_AV1,
@@ -33,12 +34,14 @@ internal class AdaptiveMuxer(private val path: String, private val container: (S
     private var webm: Muxer? = null
     private var webmOutput: SeekableMuxerOutput? = null
     private var tracks = emptyList<Int>()
+    private var videoTrack = -1
     private var started = false
     private var closed = false
 
     override fun addTrack(format: Format): Int {
         check(!started && !closed)
         formats.add(format)
+        if (MimeTypes.isVideo(format.sampleMimeType)) videoTrack = formats.lastIndex
         return formats.lastIndex
     }
 
@@ -69,6 +72,7 @@ internal class AdaptiveMuxer(private val path: String, private val container: (S
 
     override fun writeSampleData(trackId: Int, byteBuffer: ByteBuffer, bufferInfo: BufferInfo) {
         if (!started) start()
+        if (trackId == videoTrack && byteBuffer.hasRemaining()) onVideoSample(bufferInfo.presentationTimeUs)
         mp4?.let { it.writeSampleData(tracks[trackId], byteBuffer, bufferInfo); return }
         webm!!.writeSampleData(tracks[trackId], byteBuffer, bufferInfo)
     }

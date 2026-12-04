@@ -374,9 +374,11 @@ class AdaptiveDownloadTest {
         val response = chain.proceed(chain.request().newBuilder().header("X-Fixture-Auth", "selected").build())
         when {
             chain.request().url.encodedPath.endsWith(".mpd") && response.isSuccessful -> {
-                val xml = response.body.string().let { manifest ->
-                    if (dashDuration == null) manifest else manifest.replace(
-                        Regex("""mediaPresentationDuration="[^"]+""""), "mediaPresentationDuration=\"$dashDuration\"")
+                val manifest = response.body.string()
+                val xml = if (dashDuration == null) manifest else {
+                    val attribute = Regex("""mediaPresentationDuration="[^"]+"""")
+                    check(attribute.containsMatchIn(manifest))
+                    manifest.replaceFirst(attribute, "mediaPresentationDuration=\"$dashDuration\"")
                 }
                 val filtered = Regex("<Representation\\b[\\s\\S]*?</Representation>").replace(xml) { match ->
                     val value = match.value
