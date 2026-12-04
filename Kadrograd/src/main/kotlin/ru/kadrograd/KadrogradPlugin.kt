@@ -28,7 +28,12 @@ class KadrogradPlugin : Plugin() {
         zona.badges = QualityBadges(badgePrefs.getStringSet("uhd",emptySet()).orEmpty()) { entries ->
             badgePrefs.edit().putStringSet("uhd",entries).apply()
         }
-        val providers = listOf(zona,vibe,libria,vost,rezka,filmix)
+        val catalog = UnifiedCatalogProvider(linkedMapOf("zona" to zona, "libria" to libria, "vost" to vost).apply {
+            if (prefs.getBoolean("experimental_vibe", false)) put("vibe", vibe)
+            if (prefs.getBoolean("experimental_rezka", false)) put("rezka", rezka)
+            if (prefs.getBoolean("experimental_filmix", false)) put("filmix", filmix)
+        })
+        val providers = listOf(zona,vibe,libria,vost,rezka,filmix,catalog)
         // Do not inherit the old 1080p-only mode when upgrading.
         val strictQualityKey = "restrict_to_full_hd"
         providers.forEach { it.fullHdOnly = prefs.getBoolean(strictQualityKey,false) }
@@ -38,6 +43,7 @@ class KadrogradPlugin : Plugin() {
         if (prefs.getBoolean("experimental_filmix", false)) registerMainAPI(filmix)
         registerMainAPI(libria)
         registerMainAPI(vost)
+        if (prefs.getBoolean("unified_catalog", false)) registerMainAPI(catalog)
 
         openSettings = {
             val padding = (20 * context.resources.displayMetrics.density).toInt()
@@ -78,6 +84,11 @@ class KadrogradPlugin : Plugin() {
                 isChecked = prefs.getBoolean("experimental_filmix", false)
                 content.addView(this)
             }
+            val unified = CheckBox(context).apply {
+                text = "Единый каталог. Объединяет проверенные совпадения между источниками после перезапуска"
+                isChecked = prefs.getBoolean("unified_catalog", false)
+                content.addView(this)
+            }
             val scroll = ScrollView(context).apply { addView(content) }
             val dialog = AlertDialog.Builder(context).setTitle("Кадроград · KG-RU-2026")
                 .setView(scroll).setPositiveButton("Сохранить", null).setNegativeButton("Отмена", null)
@@ -103,6 +114,7 @@ class KadrogradPlugin : Plugin() {
                         editor.putBoolean(strictQualityKey, fullHd.isChecked)
                         editor.putBoolean("experimental_filmix", experimental.isChecked)
                         editor.putBoolean("experimental_rezka", experimentalRezka.isChecked)
+                        editor.putBoolean("unified_catalog", unified.isChecked)
                         values.forEach { (key, value) -> editor.putString(key, value) }
                         editor.apply()
                         rezka.changeMirror(values.getValue("rezka")!!)
