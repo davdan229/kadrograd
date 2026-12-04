@@ -18,6 +18,7 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.transformer.Codec
 import androidx.media3.transformer.Composition
+import androidx.media3.transformer.CompressedWebmAssetLoader
 import androidx.media3.transformer.DefaultDecoderFactory
 import androidx.media3.transformer.ExoPlayerAssetLoader
 import androidx.media3.transformer.ExportException
@@ -258,11 +259,15 @@ object AdaptiveDownload {
             }
         }
         val mediaSource = DefaultMediaSourceFactory(dataSource)
-        val loader = ExoPlayerAssetLoader.Factory(context, DefaultDecoderFactory.Builder(context).build(), Clock.DEFAULT, mediaSource)
+        val sourceVideo = java.util.concurrent.atomic.AtomicReference<Format>()
+        val loader = CompressedWebmAssetLoader.wrap(
+            ExoPlayerAssetLoader.Factory(context, DefaultDecoderFactory.Builder(context).build(), Clock.DEFAULT, mediaSource),
+            sourceVideo::set,
+        )
         val finished = CompletableDeferred<Unit>()
         val transformer = Transformer.Builder(context)
             .setAssetLoaderFactory(loader)
-            .setMuxerFactory(AdaptiveMuxer.Factory(container))
+            .setMuxerFactory(AdaptiveMuxer.Factory(container, sourceVideo::get))
             .setEncoderFactory(copyOnlyEncoder)
             // Transformer assumes a local export and aborts after a 10-second sample gap on phones.
             // Remote transfers and an explicit pause need their own cancellable inactivity limit.

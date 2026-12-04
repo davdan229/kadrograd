@@ -13,9 +13,10 @@ import com.google.common.collect.ImmutableList
 import java.nio.ByteBuffer
 
 /** Selects the container from the actual track formats, before the first sample. */
-internal class AdaptiveMuxer(private val path: String, private val container: (String) -> Unit) : Muxer {
-    class Factory(private val container: (String) -> Unit) : Muxer.Factory {
-        override fun create(path: String): Muxer = AdaptiveMuxer(path, container)
+internal class AdaptiveMuxer(private val path: String, private val container: (String) -> Unit,
+    private val sourceVideo: () -> Format?) : Muxer {
+    class Factory(private val container: (String) -> Unit, private val sourceVideo: () -> Format?) : Muxer.Factory {
+        override fun create(path: String): Muxer = AdaptiveMuxer(path, container, sourceVideo)
         override fun getSupportedSampleMimeTypes(trackType: Int): ImmutableList<String> =
             when (trackType) {
                 C.TRACK_TYPE_VIDEO -> ImmutableList.of(MimeTypes.VIDEO_VP8, MimeTypes.VIDEO_VP9, MimeTypes.VIDEO_AV1,
@@ -49,7 +50,10 @@ internal class AdaptiveMuxer(private val path: String, private val container: (S
                 MimeTypes.AUDIO_OPUS, MimeTypes.AUDIO_VORBIS) }) { "Unsupported WebM track combination" }
             val output = SeekableMuxerOutput.of(path)
             webmOutput = output
-            val writer = WebmMuxer.Builder(output).build()
+            val format = sourceVideo()
+            val destination = if (format == null) output else WebmDisplayDimensions(output, format)
+            webmOutput = destination
+            val writer = WebmMuxer.Builder(destination).build()
             webm = writer
             tracks = formats.map(writer::addTrack)
             container("webm")
@@ -78,7 +82,10 @@ internal class AdaptiveMuxer(private val path: String, private val container: (S
         closed = true
         try { mp4?.close() }
         finally {
-            try { webm?.close() }
+            try {
+                webm?.close()
+                (webmOutput as? WebmDisplayDimensions)?.requireWritten()
+            }
             finally { webmOutput?.close() }
         }
     }

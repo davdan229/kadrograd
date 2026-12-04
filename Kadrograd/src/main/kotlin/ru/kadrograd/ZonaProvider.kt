@@ -301,34 +301,45 @@ class ZonaProvider(baseUrl: String) : QualityProvider() {
         SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss zzz", Locale.US).apply { timeZone = TimeZone.getTimeZone("GMT") }.parse(date!!)?.time
     }.getOrNull() ?: System.currentTimeMillis()
 
-    private suspend fun transport(origins: List<String>, path: String, query: String, time: Long): String {
+    private suspend fun <T : Any> transport(origins: List<String>, path: String, query: String, time: Long,
+        parse: (String) -> List<T>?): List<T> {
         val q = query + "&client_time=" + ZonaTransport.clientTime(time, ua)
         val requestHeaders = headers + ("Referer" to "https://kinoserial.online/")
+        val answered = java.util.concurrent.atomic.AtomicBoolean(false)
         return firstReachable(origins, alternateDelayMillis = 900) { origin ->
             val url = "$origin$path?q=${escaped(ZonaTransport.encode(q))}"
             SourceHttp.readEndpoint(url, requestHeaders, timeoutSeconds = 6) { response ->
                 val body = response.body.source()
                 require(!body.request(4_000_001)) { "Oversized video source response" }
-                ZonaTransport.decode(body.readUtf8())
+                val items = parse(ZonaTransport.decode(body.readUtf8())) ?: throw java.io.IOException("Invalid player response")
+                answered.set(true)
+                // A mirror can answer successfully while omitting the selected title or edition.
+                items.ifEmpty { throw java.io.IOException("No matching streams on this mirror") }
             }
-        } ?: error("видеосервер не ответил или недоступен через эту сеть")
+        } ?: if (answered.get()) emptyList() else error("видеосервер не ответил или недоступен через эту сеть")
     }
     private suspend fun clock(): Long = firstReachable(videoApiOrigins) { origin ->
         SourceHttp.readEndpoint("$origin/getTime",headers,4) { serverTime(it.header("Date")) }
-    } ?: error("сервер времени недоступен через эту сеть")
+    } ?: System.currentTimeMillis()
     private suspend fun streams(source: Source, time: Long, season: Int?, episode: Int?): List<Stream> {
         return when (source.type) {
             1 -> {
-                val result = tryParseJson<Map<String, String?>>(transport(videoApiOrigins, "/getMobiVideo", "id=${escaped(source.key)}", time)).orEmpty()
-                listOf("mqHlsUrl", "mqUrl", "lqHlsUrl", "lqUrl").mapNotNull { key -> result[key]?.let {
-                    Stream(it, if (key.startsWith("mq")) "Среднее" else "Низкое", "Русский язык")
-                } }
+                transport(videoApiOrigins, "/getMobiVideo", "id=${escaped(source.key)}", time) { text ->
+                    val result = tryParseJson<Map<String, String?>>(text) ?: return@transport null
+                    listOf("mqHlsUrl", "mqUrl", "lqHlsUrl", "lqUrl").mapNotNull { key ->
+                        result[key]?.takeIf(StreamTools::isHttp)?.let {
+                            Stream(it, if (key.startsWith("mq")) "Среднее" else "Низкое", "Русский язык")
+                        }
+                    }
+                }
             }
             3, 48 -> {
                 val extractor = if (source.type == 3) "filmix720p" else "kinovibe"
                 val key = source.key.substringBefore('-')
                 val query = "extractor=$extractor&key=${escaped(key)}" + if (season != null && episode != null) "&season=$season&episode=$episode" else ""
-                tryParseJson<List<Stream>>(transport(streamApiOrigins, "/getStreams/", query, time)).orEmpty()
+                transport(streamApiOrigins, "/getStreams/", query, time) { text ->
+                    tryParseJson<List<Stream>>(text)?.filter { !it.trailer && StreamTools.isHttp(it.url) }
+                }
             }
             else -> emptyList()
         }
@@ -336,11 +347,7 @@ class ZonaProvider(baseUrl: String) : QualityProvider() {
     internal suspend fun discoverUhd(kpId: Int): List<ZonaTracks.Variant> {
         require(kpId > 0)
         val time = clock()
-        val result = tryParseJson<Sources>(transport(videoApiOrigins, "/getVideoSources",
-            "movie_source_types=32&kinopoisk_id=$kpId&episode_key=&trailer=false", time))
-            ?: error("изменился формат ответа плеера")
-        val source = result.data.firstOrNull { it.type == 32 && it.kpId == kpId && it.key.matches(Regex("\\d+")) }
-            ?: return emptyList()
+        val source = sources(kpId, "", setOf(32), time).firstOrNull() ?: return emptyList()
         val found = java.util.concurrent.ConcurrentLinkedQueue<ZonaTracks.Found>()
         val failures = java.util.concurrent.ConcurrentLinkedQueue<Exception>()
         nativeTracks.load(source.key, null, null, found::add, formats = setOf("dasha"),
@@ -348,6 +355,15 @@ class ZonaProvider(baseUrl: String) : QualityProvider() {
         if (failures.isNotEmpty()) throw failures.first()
         return found.flatMap { it.variants }.filter { it.isFourK }.distinct()
     }
+
+    private suspend fun sources(kpId: Int, episodeKey: String, types: Set<Int>, time: Long): List<Source> =
+        transport(videoApiOrigins, "/getVideoSources",
+            "movie_source_types=${types.joinToString(",")}&kinopoisk_id=$kpId&episode_key=$episodeKey&trailer=false", time) { text ->
+            tryParseJson<Sources>(text)?.data?.filter {
+                it.type in types && it.kpId == kpId && it.key.isNotBlank() && it.key != "0" &&
+                    (it.type != 32 || it.key.all(Char::isDigit)) && (episodeKey.isEmpty() || it.episode == episodeKey)
+            }
+        }
     private suspend fun available(stream: Stream, ref: String,
         onVariant: ((ZonaTracks.Variant) -> Unit)? = null, requireClearMedia: Boolean = false): Boolean {
         if (stream.trailer || !StreamTools.isHttp(stream.url) || Regex("/abuse_\\d+\\.mp4").containsMatchIn(stream.url)) return false
@@ -419,32 +435,23 @@ class ZonaProvider(baseUrl: String) : QualityProvider() {
         val completed = withTimeoutOrNull(sourceBudgetMillis) {
             coroutineScope {
                 if (openFilm != null) launch { readyOpen.addAll(BlenderUhd.choices(openFilm)) }
-                val time = try { clock() } catch (failure: ErrorLoadingException) {
-                    if (openFilm == null) throw failure
-                    return@coroutineScope
-                }
-                suspend fun candidates(types: String): List<Source> =
-                    (tryParseJson<Sources>(transport(videoApiOrigins, "/getVideoSources",
-                        "movie_source_types=$types&kinopoisk_id=${stored.kpId}&episode_key=$key&trailer=false", time))
-                        ?: error("изменился формат ответа плеера")).data.filter {
-                        it.kpId == stored.kpId && it.key.isNotBlank() && it.key != "0" && (!series || it.episode == key)
-                    }
+                val time = clock()
                 if (!isCasting) launch {
                     try {
                         // The mixed query may omit the main player. Only accept the exact requested title/episode and type.
-                        val source = candidates("32").firstOrNull { it.type == 32 }
+                        val source = sources(stored.kpId, key, setOf(32), time).firstOrNull()
                         if (source != null) nativeTracks.load(source.key,stored.season,stored.episode, readyNative::add)
                     }
                     catch (cancelled: CancellationException) { throw cancelled }
                     catch (_: Exception) { }
                 }
-                val sources = try { candidates("1,3,48") }
+                val sources = try { sources(stored.kpId, key, setOf(1, 3, 48), time) }
                     catch (cancelled: CancellationException) { throw cancelled }
                     catch (_: Exception) { emptyList() }
                 val limit = Semaphore(4)
                 val seen = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
                 val remaining = java.util.concurrent.atomic.AtomicInteger(24)
-                sources.filter { it.type in setOf(1,3,48) }.take(6).forEach { source -> launch {
+                sources.take(6).forEach { source -> launch {
                     val candidates = try { streams(source, time, stored.season, stored.episode) }
                         catch (cancelled: CancellationException) { throw cancelled }
                         catch (_: Exception) { emptyList() }

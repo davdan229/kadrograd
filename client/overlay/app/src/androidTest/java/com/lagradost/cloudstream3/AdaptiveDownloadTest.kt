@@ -125,7 +125,8 @@ class AdaptiveDownloadTest {
         }
     }
 
-    internal suspend fun playFromDownloadsOffline(expectedWidth: Int, expectedHeight: Int, titleText: String = "Download fixture") {
+    internal suspend fun playFromDownloadsOffline(expectedWidth: Int, expectedHeight: Int, titleText: String = "Download fixture",
+        expectedPixelRatio: Float? = null) {
         val connectivity = context.getSystemService(ConnectivityManager::class.java)
         val settings = PreferenceManager.getDefaultSharedPreferences(context)
         val seekKey = context.getString(R.string.double_tap_seek_time_key)
@@ -173,6 +174,9 @@ class AdaptiveDownloadTest {
                     val player = checkNotNull(view.player)
                     assertTrue("The saved movie has no duration", player.duration > 0)
                     assertTrue("The saved movie is not seekable", player.isCurrentMediaItemSeekable)
+                    expectedPixelRatio?.let {
+                        assertEquals(it, player.videoSize.pixelWidthHeightRatio, 0.00001f)
+                    }
                     player.pause()
                     view.showController()
                 }
@@ -559,7 +563,7 @@ class AdaptiveDownloadTest {
                     scenario.onActivity { assertFalse(it.isFinishing) }
                 }
                 val requestsBeforeOffline = server.requests.size
-                playFromDownloadsOffline(1920, 1080)
+                playFromDownloadsOffline(1920, 1080, expectedPixelRatio = 967f / 960f)
                 assertEquals(requestsBeforeOffline, server.requests.size)
                 if (InstrumentationRegistry.getArguments().getString("keepOfflineFixture") == "true") {
                     assertTrue(context.getSharedPreferences("kadrograd_offline_check", 0).edit()

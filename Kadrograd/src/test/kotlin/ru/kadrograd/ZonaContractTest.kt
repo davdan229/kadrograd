@@ -238,6 +238,31 @@ class ZonaContractTest {
         catch (expected: ErrorLoadingException) { assertTrue(expected.message.orEmpty().contains("видеоссылок")) }
         assertTrue(links.isEmpty())
     }
+    @Test fun videoDiscoveryUsesLocalTimeWhenTheTimeEndpointIsUnavailable() = runBlocking {
+        setup()
+        val previous = reply
+        reply = { req -> if (req.url.encodedPath == "/getTime") 503 to "" else previous(req) }
+        val links = mutableListOf<ExtractorLink>()
+        assertTrue(provider.loadLinks(stored(), true, {}, links::add))
+        assertEquals(720, links.single().quality)
+    }
+
+    @Test fun backupVideoApiIsUsedWhenTheFastMirrorOmitsTheRequestedRelease() = runBlocking {
+        setup()
+        val previous = reply
+        provider.videoApiOrigins = listOf(base, "$base/backup")
+        val selected = """{"data":[{"video_source_type_id":3,"kinopoisk_id":412344,"episode_key":"S01E01","download_link_key":"7179-title"}]}"""
+        reply = { req -> when (req.url.encodedPath) {
+            "/getVideoSources" -> 200 to encoded(selected.replace("412344", "99999"))
+            "/backup/getVideoSources" -> 200 to encoded(selected)
+            else -> previous(req)
+        } }
+        val links = mutableListOf<ExtractorLink>()
+        assertTrue(provider.loadLinks(stored(), true, {}, links::add))
+        assertEquals(720, links.single().quality)
+        assertTrue(requests.any { it.url.encodedPath == "/backup/getVideoSources" })
+    }
+
     @Test fun backupVideoApiCanReturnStreamsBeforeThePrimaryTimesOut() = runBlocking {
         setup(streamBody = """[{"url":"$base/1080.mp4","resolution":"1080p","translation":"Дубляж"}]""")
         val previous = reply

@@ -18,7 +18,7 @@ def generate(root):
         "-f", "lavfi", "-i", "color=c=navy:s=3840x2160:r=2:d=12",
         "-f", "lavfi", "-i", "sine=frequency=440:duration=12",
         "-f", "lavfi", "-i", "sine=frequency=880:duration=12",
-        "-filter_complex", "[0:v]split=5[v4][vf][vs][v7][v2];[vf]scale=1920:1080,setsar=1[vhd];[vs]scale=854:480,setsar=1[vsd];[v7]scale=1280:720,setsar=1[v720];[v2]scale=2560:1440,setsar=1[v1440]",
+        "-filter_complex", "[0:v]split=5[v4][vf][vs][v7][v2];[vf]scale=1920:1080,setsar=967/960:max=2000[vhd];[vs]scale=854:480,setsar=1[vsd];[v7]scale=1280:720,setsar=1[v720];[v2]scale=2560:1440,setsar=1[v1440]",
         "-map", "[v4]", "-map", "[vhd]", "-map", "[vsd]", "-map", "1:a", "-map", "2:a", "-map", "[v720]", "-map", "[v1440]",
         "-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "8", "-crf", "40", "-b:v", "0", "-threads", "2", "-g", "2",
         "-c:a", "libopus", "-b:a", "64k", "-f", "dash", "-seg_duration", "1",
