@@ -50,6 +50,7 @@ class ZonaProvider(baseUrl: String) : QualityProvider() {
     private val nativeTracks by lazy { ZonaTracks({streamApiOrigins},ua) }
     override fun getVideoInterceptor(extractorLink: ExtractorLink): okhttp3.Interceptor? =
         ZonaTracks.context(extractorLink)?.let(ZonaTracks::interceptor)
+            ?: BlenderUhd.videoInterceptor(extractorLink.url)
     private data class VerifiedStream(val stream: Stream, val variant: ZonaTracks.Variant?) {
         val quality get() = variant?.playbackQuality ?: StreamTools.quality(stream.resolution).takeUnless { it >= 2160 } ?: 0
     }

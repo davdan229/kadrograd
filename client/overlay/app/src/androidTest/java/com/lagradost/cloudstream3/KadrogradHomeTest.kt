@@ -9,10 +9,10 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
-import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
+import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.navigation.fragment.NavHostFragment
@@ -188,9 +188,11 @@ class KadrogradHomeTest {
                 android.util.Log.i("KadrogradUhdTest", "Closed at ${spec.position}, received=${transferred.get()}")
             }
         }
+        val interceptor = requireNotNull(api.getVideoInterceptor(link))
+        val http = app.baseClient.newBuilder().addInterceptor(interceptor).build()
         val source = ProgressiveMediaSource.Factory(
-            DefaultHttpDataSource.Factory().setDefaultRequestProperties(link.headers).setConnectTimeoutMs(8_000)
-                .setReadTimeoutMs(8_000).setTransferListener(transfer)
+            OkHttpDataSource.Factory(http).setUserAgent(link.headers["User-Agent"])
+                .setDefaultRequestProperties(link.headers).setTransferListener(transfer)
         ).createMediaSource(MediaItem.fromUri(link.url))
         val firstFrame = CompletableDeferred<VideoSize>()
         val reader = ImageReader.newInstance(3840, 1714, ImageFormat.PRIVATE, 2)

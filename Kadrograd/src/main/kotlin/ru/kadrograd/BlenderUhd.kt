@@ -3,6 +3,8 @@ package ru.kadrograd
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import okhttp3.CacheControl
+import okhttp3.Interceptor
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -11,12 +13,14 @@ import java.util.concurrent.TimeUnit
 internal object BlenderUhd {
     private const val origin = "https://upload.wikimedia.org/wikipedia/commons"
     private const val prefixSize = 65_536
+    private const val tailLimit = 1_048_576L
+    private val openRange = Regex("""bytes=(\d+)-""")
     private val widths = mapOf(1440 to 2560, 1080 to 1920, 720 to 1280, 480 to 854, 360 to 640, 240 to 426)
     private val verified = ConcurrentHashMap<String, Pair<Long, Video>>()
     val headers = mapOf("User-Agent" to "Kadrograd/1.1 (https://github.com/davdan229/kadrograd)")
 
     data class Film(val slug: String, val kpId: Int, val path: String, val seconds: Int)
-    data class Video(val url: String, val variant: ZonaTracks.Variant, val quality: Int)
+    data class Video(val url: String, val variant: ZonaTracks.Variant, val quality: Int, val size: Long)
     val films = listOf(
         Film("bolshoi-bak", 420145, "c/c0/Big_Buck_Bunny_4K.webm", 635),
         Film("sintel", 566766, "f/f1/Sintel_movie_4K.webm", 888),
@@ -24,6 +28,32 @@ internal object BlenderUhd {
     )
 
     suspend fun uhd(film: Film): Video? = verify("$origin/${film.path}", 2160, film.seconds)
+
+    fun videoInterceptor(url: String): Interceptor? =
+        verified[url]?.second?.let { tailRangeInterceptor(it.url, it.size) }
+
+    internal fun tailRangeInterceptor(url: String, size: Long) = Interceptor { chain ->
+        val request = chain.request()
+        val start = request.header("Range")?.let(openRange::matchEntire)?.groupValues?.get(1)?.toLongOrNull()
+        if (request.url.toString() != url || start == null || start <= 0 || size - start !in 1..tailLimit) {
+            return@Interceptor chain.proceed(request)
+        }
+        // The WebM extractor reads the cues near EOF. A full response here can delay playback by hundreds of MB.
+        val end = size - 1
+        val range = request.newBuilder().header("Range", "bytes=$start-$end").build()
+        val expected = "bytes $start-$end/$size"
+        val response = chain.proceed(range)
+        if (!response.isSuccessful || (response.code == 206 && response.header("Content-Range") == expected)) {
+            return@Interceptor response
+        }
+        response.close()
+        val retry = chain.proceed(range.newBuilder().cacheControl(CacheControl.FORCE_NETWORK).build())
+        if (!retry.isSuccessful || (retry.code == 206 && retry.header("Content-Range") == expected)) {
+            return@Interceptor retry
+        }
+        retry.close()
+        throw IOException("The video server did not honor the WebM tail range")
+    }
 
     suspend fun choices(film: Film): List<Video> = coroutineScope {
         val file = film.path.substringAfterLast('/')
@@ -44,7 +74,10 @@ internal object BlenderUhd {
         return try {
             SourceHttp.readEndpoint(url, headers + ("Range" to "bytes=0-${prefixSize - 1}"), 4) { response ->
                 val bytes = response.body.source()
-                if (response.code != 206 || response.header("Content-Range")?.startsWith("bytes 0-${prefixSize - 1}/") != true ||
+                val prefix = "bytes 0-${prefixSize - 1}/"
+                val size = response.header("Content-Range")?.takeIf { it.startsWith(prefix) }
+                    ?.removePrefix(prefix)?.toLongOrNull()?.takeIf { it >= prefixSize }
+                if (response.code != 206 || size == null ||
                     response.header("Content-Type")?.substringBefore(';') != "video/webm") {
                     throw IOException("Expected a WebM byte range")
                 }
@@ -52,7 +85,7 @@ internal object BlenderUhd {
                     ?: throw IOException("Expected full film with supported audio and video tracks")
                 val correctSize = if (quality == 2160) variant.isFourK else variant.width == widths[quality]
                 if (!correctSize) throw IOException("Unexpected WebM resolution")
-                Video(url, variant, quality)
+                Video(url, variant, quality, size)
             }.also { verified[url] = System.nanoTime() to it }
         } catch (_: IOException) { null }
     }
