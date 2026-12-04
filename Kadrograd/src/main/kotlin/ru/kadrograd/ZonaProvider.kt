@@ -45,7 +45,7 @@ class ZonaProvider(baseUrl: String) : QualityProvider() {
         .takeIf { mainUrl == "https://w1.zona.im" }
     private val ua = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
     private val translationTags = Regex("""\s*\[([^\[\]]+)]""")
-    private val uhdTag = Regex("4K|UHD|2160p?", RegexOption.IGNORE_CASE)
+    private val uhdTag = Regex("""(?<![\p{L}\p{N}])(?:4\s*k|uhd|2160\s*p?)(?![\p{L}\p{N}])""", RegexOption.IGNORE_CASE)
     private val headers get() = mapOf("User-Agent" to ua)
     private val nativeTracks by lazy { ZonaTracks({streamApiOrigins},ua) }
     override fun getVideoInterceptor(extractorLink: ExtractorLink): okhttp3.Interceptor? =
@@ -515,13 +515,11 @@ class ZonaProvider(baseUrl: String) : QualityProvider() {
             val resolution = verified.variant?.dimensions ?: stream.resolution.takeUnless { StreamTools.quality(it) >= 2160 }.orEmpty()
             val translation = if (verified.variant?.isFourK == true) stream.translation else {
                 translationTags.replace(stream.translation) { match ->
-                    val tags = match.groupValues[1].split(',').map(String::trim)
-                    val relevant = tags.filterNot(uhdTag::matches)
-                    when {
-                        relevant.size == tags.size -> match.value
-                        relevant.isEmpty() -> ""
-                        else -> relevant.joinToString(", ", prefix = " [", postfix = "]")
-                    }
+                    val tags = match.groupValues[1]
+                    if (!uhdTag.containsMatchIn(tags)) return@replace match.value
+                    val relevant = tags.split(',', '|').map { uhdTag.replace(it, "").trim().trim('-', '/', '+').trim() }
+                        .filter(String::isNotEmpty)
+                    if (relevant.isEmpty()) "" else relevant.joinToString(", ", prefix = " [", postfix = "]")
                 }
             }
             callback(newExtractorLink(name, listOf("Zona", translation, resolution, if (hls) "HLS" else "MP4").filter(String::isNotBlank).joinToString(" · "),

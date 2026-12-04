@@ -72,6 +72,7 @@ class DownloadChoicesTest {
             "https://cdn.example/movie.mp4", ExtractorLinkType.VIDEO) { quality = 300 }
         val saved = BatchChoice(source, 300, "zona · дубляж [rus, 4k, sdr] · 720×300 · mp4")
         assertTrue(DownloadChoices.matchesBatchChoice(direct, saved))
+        assertTrue(DownloadChoices.matchesBatchChoice(direct, saved.copy(voice = saved.voice.replace(", 4k", " | 4k"))))
         assertFalse(DownloadChoices.matchesBatchChoice(direct, saved.copy(quality = 2160)))
         assertFalse(DownloadChoices.matchesBatchChoice(direct, saved.copy(voice = saved.voice.replace("дубляж", "другая студия"))))
     }

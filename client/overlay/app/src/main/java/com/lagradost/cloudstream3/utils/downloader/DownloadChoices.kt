@@ -11,7 +11,7 @@ internal object DownloadChoices {
     private data class Stream(val url: String, val kind: String, val width: Int, val height: Int)
     private data class Offer(val stream: Stream, val voices: Set<String>)
     private val translationTags = Regex("""\s*\[([^\[\]]+)]""")
-    private val uhdTag = Regex("4k|uhd|2160p?")
+    private val uhdTag = Regex("""(?<![\p{L}\p{N}])(?:4\s*k|uhd|2160\s*p?)(?![\p{L}\p{N}])""", RegexOption.IGNORE_CASE)
 
     private fun offer(link: ExtractorLink): Offer? = runCatching {
         val text = link.extractorData?.takeIf { it.length <= 1_000_000 } ?: return@runCatching null
@@ -53,16 +53,14 @@ internal object DownloadChoices {
         if (offered.source != selection.source || offered.quality != selection.quality ||
             !offered.voice.startsWith("zona · ") || !selection.voice.startsWith("zona · ")) return false
         // Existing queue entries may contain publication tags removed from the current display label.
-        val previousLabel = translationTags.replace(selection.voice) { match ->
-            val tags = match.groupValues[1].split(',').map(String::trim)
-            val relevant = tags.filterNot(uhdTag::matches)
-            when {
-                relevant.size == tags.size -> match.value
-                relevant.isEmpty() -> ""
-                else -> relevant.joinToString(", ", prefix = " [", postfix = "]")
-            }
+        fun withoutUhd(label: String) = translationTags.replace(label) { match ->
+            val tags = match.groupValues[1]
+            if (!uhdTag.containsMatchIn(tags)) return@replace match.value
+            val relevant = tags.split(',', '|').map { uhdTag.replace(it, "").trim().trim('-', '/', '+').trim() }
+                .filter(String::isNotEmpty)
+            if (relevant.isEmpty()) "" else relevant.joinToString(", ", prefix = " [", postfix = "]")
         }
-        return offered.voice == previousLabel
+        return withoutUhd(offered.voice) == withoutUhd(selection.voice)
     }
 
     fun equivalentMirror(selected: ExtractorLink, candidate: ExtractorLink): Boolean {

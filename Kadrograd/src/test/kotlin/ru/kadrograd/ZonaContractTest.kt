@@ -204,7 +204,7 @@ class ZonaContractTest {
     }
 
     @Test fun filePublicationTagsCannotAdvertiseUnverifiedUhd() = runBlocking {
-        setup(streamBody = """[{"url":"$base/720.mp4","resolution":"720p","translation":"Дубляж [Rus, 4K, SDR]"}]""")
+        setup(streamBody = """[{"url":"$base/720.mp4","resolution":"720p","translation":"Дубляж [Rus | 4K, SDR]"}]""")
         val links = mutableListOf<ExtractorLink>()
         assertTrue(provider.loadLinks(stored(), false, {}, links::add))
         assertEquals(720, links.single().quality)
