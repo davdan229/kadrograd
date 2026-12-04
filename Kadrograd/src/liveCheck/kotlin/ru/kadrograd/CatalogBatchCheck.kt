@@ -1,10 +1,14 @@
 package ru.kadrograd
 
 import com.lagradost.cloudstream3.AnimeLoadResponse
+import com.lagradost.cloudstream3.LoadResponse.Companion.getMalId
+import com.lagradost.cloudstream3.LoadResponse.Companion.readIdFromString
 import com.lagradost.cloudstream3.MainPageRequest
 import com.lagradost.cloudstream3.MovieLoadResponse
+import com.lagradost.cloudstream3.SimklSyncServices
 import com.lagradost.cloudstream3.TvSeriesLoadResponse
 import com.lagradost.cloudstream3.utils.AppUtils.toJson
+import com.lagradost.cloudstream3.utils.AppUtils.tryParseJson
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
 import kotlinx.coroutines.CancellationException
@@ -76,8 +80,13 @@ class CatalogBatchCheck {
                         }
                     } catch (_: java.io.IOException) { false }
                 }
+                val mal = title.getMalId()
                 report("stage" to "card", "card" to cardId, "row" to index, "title" to title.name, "year" to title.year,
                     "type" to title.type.name, "posterResponded" to poster, "episodes" to episodes.size,
+                    "malId" to (mal?.toIntOrNull()?.toString() ?: readIdFromString(mal)[SimklSyncServices.Mal]),
+                    "kpId" to if (provider is ZonaProvider) episodes.firstOrNull()?.third?.let {
+                        tryParseJson<ZonaProvider.PlaybackRef>(it)?.kpId
+                    } else null,
                     "nextEpisodeOffset" to (episodeOffset + episodeCount).takeIf { it < episodes.size })
                 for ((season, episode, data) in episodes.drop(episodeOffset).take(episodeCount)) {
                     val links = ConcurrentLinkedQueue<ExtractorLink>()

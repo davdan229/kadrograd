@@ -1,7 +1,9 @@
 package ru.kadrograd
 
 import com.fasterxml.jackson.annotation.JsonProperty
+import com.fasterxml.jackson.databind.JsonNode
 import com.lagradost.cloudstream3.*
+import com.lagradost.cloudstream3.LoadResponse.Companion.addMalId
 import com.lagradost.cloudstream3.utils.AppUtils.toJson
 import com.lagradost.cloudstream3.utils.AppUtils.tryParseJson
 import com.lagradost.cloudstream3.utils.ExtractorLink
@@ -96,6 +98,7 @@ class LibriaProvider(baseUrl: String) : QualityProvider() {
                     ActorData(Actor(it.nickname.orEmpty(), image(it.user?.avatar?.preview)), roleString = "Озвучка")
                 }.takeIf { it.isNotEmpty() }
             engName = item.name?.english
+            addMalId(item.mal?.path("id")?.takeIf { it.isInt }?.intValue()?.takeIf { it > 0 })
             showStatus = if (item.ongoing) ShowStatus.Ongoing else ShowStatus.Completed
             addEpisodes(DubStatus.Dubbed, episodes)
         }
@@ -141,6 +144,7 @@ class LibriaProvider(baseUrl: String) : QualityProvider() {
         @JsonProperty("episodes_total") val episodesTotal: Int? = null,
         @JsonProperty("rating") val rating: Rating? = null,
         @JsonProperty("age_rating") val ageRating: AgeRating? = null,
+        @JsonProperty("mal") val mal: JsonNode? = null,
         @JsonProperty("average_duration_of_episode") val duration: Int? = null,
         @JsonProperty("members") val members: List<Member>? = null,
         @JsonProperty("genres") val genres: List<Label> = emptyList(),
