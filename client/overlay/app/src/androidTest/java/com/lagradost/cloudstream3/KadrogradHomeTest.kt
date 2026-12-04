@@ -189,7 +189,18 @@ class KadrogradHomeTest {
             }
         }
         val interceptor = requireNotNull(api.getVideoInterceptor(link))
-        val http = app.baseClient.newBuilder().addInterceptor(interceptor).build()
+        val http = app.baseClient.newBuilder()
+            .addInterceptor(interceptor)
+            .addNetworkInterceptor { chain ->
+                val request = chain.request()
+                chain.proceed(request).also { response ->
+                    val wanted = request.header("Range") ?: "full"
+                    val returned = response.header("Content-Range") ?: "none"
+                    val size = response.header("Content-Length") ?: "unknown"
+                    android.util.Log.i("KadrogradUhdTest", "HTTP ${response.code}, range=$wanted, returned=$returned, bytes=$size")
+                }
+            }
+            .build()
         val source = ProgressiveMediaSource.Factory(
             OkHttpDataSource.Factory(http).setUserAgent(link.headers["User-Agent"])
                 .setDefaultRequestProperties(link.headers).setTransferListener(transfer)

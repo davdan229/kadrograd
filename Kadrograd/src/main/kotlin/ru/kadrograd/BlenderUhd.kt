@@ -5,6 +5,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import okhttp3.CacheControl
 import okhttp3.Interceptor
+import okhttp3.Response
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -13,8 +14,7 @@ import java.util.concurrent.TimeUnit
 internal object BlenderUhd {
     private const val origin = "https://upload.wikimedia.org/wikipedia/commons"
     private const val prefixSize = 65_536
-    private const val tailLimit = 1_048_576L
-    private val openRange = Regex("""bytes=(\d+)-""")
+    private val byteRange = Regex("""bytes=(\d+)-(\d*)""")
     private val widths = mapOf(1440 to 2560, 1080 to 1920, 720 to 1280, 480 to 854, 360 to 640, 240 to 426)
     private val verified = ConcurrentHashMap<String, Pair<Long, Video>>()
     val headers = mapOf("User-Agent" to "Kadrograd/1.1 (https://github.com/davdan229/kadrograd)")
@@ -30,29 +30,51 @@ internal object BlenderUhd {
     suspend fun uhd(film: Film): Video? = verify("$origin/${film.path}", 2160, film.seconds)
 
     fun videoInterceptor(url: String): Interceptor? =
-        verified[url]?.second?.let { tailRangeInterceptor(it.url, it.size) }
+        verified[url]?.second?.let { rangeInterceptor(it.url, it.size) }
 
-    internal fun tailRangeInterceptor(url: String, size: Long) = Interceptor { chain ->
+    internal fun rangeInterceptor(url: String, size: Long) = Interceptor { chain ->
         val request = chain.request()
-        val start = request.header("Range")?.let(openRange::matchEntire)?.groupValues?.get(1)?.toLongOrNull()
-        if (request.url.toString() != url || start == null || start <= 0 || size - start !in 1..tailLimit) {
+        if (request.method != "GET" || request.url.toString() != url) {
             return@Interceptor chain.proceed(request)
         }
-        // The WebM extractor reads the cues near EOF. A full response here can delay playback by hundreds of MB.
-        val end = size - 1
-        val range = request.newBuilder().header("Range", "bytes=$start-$end").build()
+
+        val header = request.header("Range")
+        val bounds = header?.let(byteRange::matchEntire)
+        if (header != null && bounds == null) return@Interceptor chain.proceed(request)
+        val start = if (bounds == null) 0L else bounds.groupValues[1].toLongOrNull()
+            ?: return@Interceptor chain.proceed(request)
+        val end = bounds?.groupValues?.get(2)?.takeIf(String::isNotEmpty)?.let {
+            it.toLongOrNull() ?: return@Interceptor chain.proceed(request)
+        }?.coerceAtMost(size - 1) ?: (size - 1)
+        if (start > end) return@Interceptor chain.proceed(request)
+
+        // A short cached response at a valid offset can look like EOF to the WebM extractor.
+        val builder = request.newBuilder().header("Accept-Encoding", "identity")
+        if (header != null) builder.header("Range", "bytes=$start-$end")
+        val range = builder.build()
         val expected = "bytes $start-$end/$size"
+        val length = end - start + 1
+        fun Response.matches(): Boolean {
+            val declared = body.contentLength()
+            if (declared != -1L && declared != length) return false
+            return when (code) {
+                200 -> start == 0L && length == size && header("Content-Range") == null
+                206 -> header("Content-Range") == expected
+                else -> false
+            }
+        }
         val response = chain.proceed(range)
-        if (!response.isSuccessful || (response.code == 206 && response.header("Content-Range") == expected)) {
+        if (response.matches() || (!response.isSuccessful && response.code != 416)) {
             return@Interceptor response
         }
         response.close()
         val retry = chain.proceed(range.newBuilder().cacheControl(CacheControl.FORCE_NETWORK).build())
-        if (!retry.isSuccessful || (retry.code == 206 && retry.header("Content-Range") == expected)) {
+        if (retry.matches() || (!retry.isSuccessful && retry.code != 416)) {
             return@Interceptor retry
         }
+        val received = retry.header("Content-Range") ?: "HTTP ${retry.code}"
         retry.close()
-        throw IOException("The video server did not honor the WebM tail range")
+        throw IOException("Unexpected WebM byte range: requested $expected, received $received")
     }
 
     suspend fun choices(film: Film): List<Video> = coroutineScope {
