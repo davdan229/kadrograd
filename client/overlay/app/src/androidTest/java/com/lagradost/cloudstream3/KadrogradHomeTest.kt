@@ -57,7 +57,7 @@ class KadrogradHomeTest {
         DataStoreHelper.homePreference = listOf(TvType.Movie, TvType.TvSeries)
         settings.edit().remove("home_types_migrated").commit()
         try {
-            BundledSources.prepare(context, PluginManager.getPluginsOnline())
+            BundledSources.migrateHomeTypes(context)
             assertTrue(DataStoreHelper.homePreference.contains(TvType.Anime))
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 lateinit var model: HomeViewModel
@@ -85,7 +85,7 @@ class KadrogradHomeTest {
                     }
                 }
                 DataStoreHelper.homePreference = listOf(TvType.Movie)
-                BundledSources.prepare(context, PluginManager.getPluginsOnline())
+                BundledSources.migrateHomeTypes(context)
                 assertEquals(listOf(TvType.Movie), DataStoreHelper.homePreference)
             }
         } finally { DataStoreHelper.homePreference = previousTypes }

@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 import shutil
+import subprocess
 
 HERE = Path(__file__).resolve().parent
 CONFIG = json.loads((HERE / "upstream.json").read_text(encoding="utf-8"))
@@ -45,7 +46,13 @@ def apply(root):
     for relative, expected in HASHES.items():
         raw = (root / relative).read_bytes()
         digest = hashlib.sha256(raw).hexdigest()
-        if digest not in (expected, previous.get(relative)):
+        if digest != expected and digest == previous.get(relative):
+            # Reapply to the pinned source so older generated patches and version values are replaced.
+            raw = subprocess.check_output(
+                ["git", "show", f"{CONFIG['revision']}:{relative}"], cwd=root, timeout=30
+            )
+            digest = hashlib.sha256(raw).hexdigest()
+        if digest != expected:
             raise ValueError("Unexpected upstream source: " + relative)
         changes[relative] = raw.decode("utf-8")
 
@@ -620,10 +627,18 @@ dependencies {
             BundledSources.installLock.withLock {
                 val bundled = BundledSources.prepare(context, getPluginsOnline())
                 if (bundled != null) {
-                    if (loadPlugin(context, File(bundled.filePath), bundled)) {
+                    val plugin = bundled.plugin
+                    val target = File(plugin.filePath)
+                    if (plugins.containsKey(plugin.filePath)) unloadPlugin(plugin.filePath)
+                    if (loadPlugin(context, target, plugin)) {
                         RepositoryManager.addRepository(RepositoryData("Кадроград", BundledSources.repositoryUrl))
-                        BundledSources.finish(context)
-                    } else deletePluginData(bundled)
+                        BundledSources.finish(context, target)
+                    } else {
+                        if (plugins.containsKey(plugin.filePath)) unloadPlugin(plugin.filePath)
+                        BundledSources.rollback(target)
+                        val previous = bundled.previous
+                        if (previous != null) setPluginData(previous) else deletePluginData(plugin)
+                    }
                 }
             }
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
