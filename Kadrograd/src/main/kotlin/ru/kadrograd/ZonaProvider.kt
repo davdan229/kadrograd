@@ -52,6 +52,8 @@ class ZonaProvider(baseUrl: String) : QualityProvider() {
         val quality get() = variant?.playbackQuality ?: StreamTools.quality(stream.resolution).takeUnless { it >= 2160 } ?: 0
     }
     private data class Playback(val direct: List<VerifiedStream>, val native: List<ZonaTracks.Found>)
+    private data class OpenMovie(val origin: String, val title: Title, val loadedAt: Long)
+    @Volatile private var lastOpenMovie: OpenMovie? = null
     private fun escaped(value: String) = URLEncoder.encode(value, "UTF-8").replace("+", "%20")
     private fun error(message: String): Nothing = throw ErrorLoadingException("Zona: $message")
 
@@ -257,8 +259,11 @@ class ZonaProvider(baseUrl: String) : QualityProvider() {
         val ref = mainUrl + pagePath(series, slug)
         val kind = type(series, title.meta?.tags.orEmpty())
         val poster = detailPoster(title.cover, title.kpId)
-        if (!series) return newMovieLoadResponse(title.title, ref, kind, PlaybackRef(ref, title.kpId!!).toJson()) {
-            applyDetails(title, poster)
+        if (!series) {
+            lastOpenMovie = OpenMovie(mainUrl, title, System.nanoTime())
+            return newMovieLoadResponse(title.title, ref, kind, PlaybackRef(ref, title.kpId!!).toJson()) {
+                applyDetails(title, poster)
+            }
         }
         val seasons = title.seasons.filter { !it.banned && it.part > 0 && it.count > 0 }.sortedBy { it.part }
         if (seasons.isEmpty() || seasons.size > 100) error("доступных сезонов нет")
@@ -393,7 +398,11 @@ class ZonaProvider(baseUrl: String) : QualityProvider() {
         val (series, slug) = identity(stored.page)
         if (stored.kpId <= 0 || (series && (stored.season == null || stored.episode == null || stored.season <= 0 || stored.episode <= 0))) return false
         val ref = mainUrl + pagePath(series, slug)
-        val current = details(series, slug, stored.season)
+        val openMovie = lastOpenMovie?.takeIf {
+            !series && it.origin == mainUrl && it.title.slug == slug && it.title.kpId == stored.kpId &&
+                System.nanoTime() - it.loadedAt in 0..60_000_000_000L
+        }
+        val current = openMovie?.title ?: details(series, slug, stored.season)
         if (current.kpId != stored.kpId || (series && current.episodes.none { it.part == stored.episode && !it.banned })) error("выбранная серия больше не доступна")
         val openFilm = if (series || isCasting) null else BlenderUhd.films.firstOrNull { it.slug == slug && it.kpId == stored.kpId }
         val key = if (series) "S${stored.season.toString().padStart(2, '0')}E${stored.episode.toString().padStart(2, '0')}" else ""

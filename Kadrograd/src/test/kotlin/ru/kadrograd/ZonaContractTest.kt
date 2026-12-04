@@ -176,6 +176,30 @@ class ZonaContractTest {
         val selected = requests.first { it.url.encodedPath == "/getStreams/" }.url.queryParameter("q")!!
         assertTrue(ZonaTransport.decode(selected, 17).contains("key=7179&season=1&episode=1"))
     }
+
+    @Test fun openingAMovieCanPlayWithoutASecondCatalogRequestForTheSameCard() = runBlocking {
+        setup()
+        val previous = reply
+        var catalogStatus = 200
+        reply = { req -> when (req.url.encodedPath) {
+            "/api/movies/film" -> catalogStatus to """{"data":{"slug":"film","title":"Фильм","kp_id":412344}}"""
+            else -> previous(req)
+        } }
+        val movie = provider.load("$base/movies/film") as MovieLoadResponse
+        catalogStatus = 403
+        val links = mutableListOf<ExtractorLink>()
+        assertTrue(provider.loadLinks(movie.dataUrl, false, {}, links::add))
+        assertEquals(720, links.single().quality)
+        assertEquals(1, requests.count { it.url.encodedPath == "/api/movies/film" })
+        val differentEdition = ZonaProvider.PlaybackRef(movie.url, 999).toJson()
+        try {
+            provider.loadLinks(differentEdition, false, {}, links::add)
+            fail("Other edition must revalidate the catalog identity")
+        } catch (expected: ErrorLoadingException) {
+            assertTrue(expected.message.orEmpty().contains("403"))
+        }
+        assertEquals(2, requests.count { it.url.encodedPath == "/api/movies/film" })
+    }
     @Test fun directHlsChecksTheUhdVariantEvenWhenTheMasterListsHdFirst() = runBlocking {
         setup(streamBody = """[{"url":"$base/master.m3u8","resolution":"HD","translation":"Дубляж"}]""")
         val previous = reply
