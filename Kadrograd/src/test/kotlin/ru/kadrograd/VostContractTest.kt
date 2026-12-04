@@ -13,7 +13,7 @@ import org.junit.Test
 class VostContractTest {
     private lateinit var server: MockWebServer
     private lateinit var provider: VostProvider
-    private val requests = mutableListOf<RecordedRequest>()
+    private val requests = java.util.concurrent.CopyOnWriteArrayList<RecordedRequest>()
     private var reply: (RecordedRequest) -> Pair<Int, String> = { 404 to "" }
     private var mp4Fixture: Pair<String, ByteArray>? = null
     @Before fun start() {
@@ -75,7 +75,7 @@ class VostContractTest {
         assertEquals("20", apiCalls.single().url.queryParameter("quantity"))
     }
     @Test fun webSearchPostsCyrillicToMirrorWithoutCallingApi() = runBlocking {
-        reply = { 200 to release() }
+        reply = { 200 to release().replace("Тетрадь Смерти / Death Note", "Тетрадь смерти &amp; мир") }
         val found = provider.search("Тетрадь смерти & мир").single() as AnimeSearchResponse
         assertEquals(2006, found.year)
         assertTrue(found.url.endsWith("/tip/tv/154-death-note.html"))
@@ -110,6 +110,21 @@ class VostContractTest {
         assertEquals(TvType.AnimeMovie, found.type)
         assertEquals("${provider.mainUrl}/index.php?newsid=1895", found.url)
         assertTrue(requests.last().body!!.utf8().contains("name="))
+    }
+
+    @Test fun apiNotFoundCanRecoverAnAnimeSearchWithAMinorTypo() = runBlocking {
+        provider.searchEndpoint = "${provider.mainUrl}/v1/search"
+        reply = { req -> when {
+            req.url.encodedPath != "/v1/search" -> 503 to ""
+            req.body!!.utf8().contains("+") -> 404 to """{"error":"Ничего не найдено"}"""
+            else -> 200 to """{"data":[
+                {"id":154,"title":"Тетрадь Смерти / Death Note [1-37 из 37]","type":"ТВ","year":"2006"},
+                {"id":1874,"title":"Тетрадь Хинако / Hinako Note [1-12 из 12]","type":"ТВ","year":"2017"}
+            ]}"""
+        } }
+        val result = provider.search("Тетрадь смерть").single() as AnimeSearchResponse
+        assertEquals(2006, result.year)
+        assertTrue(result.url.endsWith("/index.php?newsid=154"))
     }
     @Test fun catalogApiCannotReturnAnotherPageAsSuccessfulPagination() = runBlocking {
         provider.catalogEndpoint = "${provider.mainUrl}/v1/last"
@@ -218,9 +233,12 @@ class VostContractTest {
         assertEquals(listOf("https://cdn.example/720/101.mp4?a=1", "https://other.example/101.mp4"), found)
     }
     @Test fun searchIncludesOldTitlesFromSecondResultPage() = runBlocking {
-        reply = { req -> 200 to if (req.body!!.utf8().contains("search_start=2")) release(id = 2727)
+        reply = { req -> 200 to if (req.body!!.utf8().contains("search_start=2"))
+            release(id = 2727).replace("Тетрадь Смерти / Death Note", "Монстр / Monster")
             else release() + """<div class="global_search">найдено 18 ответов</div>""" }
-        assertEquals(2, provider.search("Монстр").size)
+        val result = provider.search("Монстр")
+        assertEquals(2, result.size)
+        assertTrue(result.first().url.contains("/2727-"))
         assertEquals(2, requests.size)
     }
     @Test fun directCardAndPlaybackUseArticleInsteadOfNumericRedirectAndBrowserHeaders() = runBlocking {

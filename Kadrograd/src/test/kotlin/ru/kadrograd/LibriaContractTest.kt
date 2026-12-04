@@ -62,7 +62,7 @@ class LibriaContractTest {
     }
 
     @Test fun searchEncodesCyrillicAndReservedCharacters() = runBlocking {
-        body = { 200 to "[${release()}]" }
+        body = { 200 to "[${release().replace("Проверочный сериал", "Наруто & друзья")}]" }
         assertEquals(1, provider.search("Наруто & друзья").size)
         assertTrue(paths.single().contains("%26"))
         assertFalse(paths.single().contains("Наруто"))

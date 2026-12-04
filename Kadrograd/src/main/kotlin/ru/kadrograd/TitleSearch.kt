@@ -1,10 +1,48 @@
 package ru.kadrograd
 
-internal object ZonaSearch {
+import com.lagradost.cloudstream3.ErrorLoadingException
+import com.lagradost.cloudstream3.SearchResponse
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
+
+internal object TitleSearch {
     private val separators = Regex("[^\\p{L}\\p{N}]+")
+    private val releaseProgress = Regex(
+        """\s+\[(?:OVA\s+)?(?:\d{1,4}-)?\d{1,4}(?:\s+из\s+\d{1,4}\+?)?].*$""",
+        RegexOption.IGNORE_CASE,
+    )
 
     fun normalize(title: String): String =
         title.lowercase().replace('ё', 'е').replace(separators, " ").trim()
+
+    suspend fun anime(query: String, search: suspend (String) -> List<SearchResponse>): List<SearchResponse> {
+        val input = query.trim()
+        if (input.isBlank()) return emptyList()
+        val target = normalize(input)
+        val results = search(input)
+        fun titles(card: SearchResponse) = card.name.replace(releaseProgress, "").split(" / ").map(::normalize)
+        if (results.any { card -> target in titles(card) }) {
+            return results.sortedByDescending { card -> target in titles(card) }
+        }
+        if (results.any { card -> titles(card).any { it.startsWith("$target ") || distance(target, it) != null } }) {
+            return results
+        }
+        val candidates = coroutineScope {
+            probes(input).map { probe ->
+                async {
+                    withTimeoutOrNull(4_000) {
+                        try { search(probe) } catch (_: ErrorLoadingException) { emptyList() }
+                    }.orEmpty()
+                }
+            }.awaitAll().flatten()
+        }
+        val matches = candidates.mapNotNull { card ->
+            titles(card).mapNotNull { distance(target, it) }.minOrNull()?.let { it to card }
+        }.sortedBy { it.first }.map { it.second }
+        return (matches + results).distinctBy { it.url }
+    }
 
     fun probes(input: String): List<String> {
         val normalized = normalize(input)

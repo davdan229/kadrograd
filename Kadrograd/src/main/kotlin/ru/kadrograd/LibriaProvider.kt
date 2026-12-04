@@ -55,9 +55,10 @@ class LibriaProvider(baseUrl: String) : QualityProvider() {
             hasNext = pagination?.let { it.currentPage < it.totalPages } ?: (response.data.size == 24))
     }
 
-    override suspend fun search(query: String): List<SearchResponse> {
-        if (query.isBlank()) return emptyList()
-        val encoded = URLEncoder.encode(query.trim(), "UTF-8")
+    override suspend fun search(query: String): List<SearchResponse> = TitleSearch.anime(query, ::searchOnce)
+
+    private suspend fun searchOnce(query: String): List<SearchResponse> {
+        val encoded = URLEncoder.encode(query, "UTF-8")
         return tryParseJson<List<Release>>(SourceHttp.get("AniLibria", "$api/app/search/releases?query=$encoded").text)
             ?.mapNotNull(::card)
             ?: throw ErrorLoadingException("AniLibria: поиск временно недоступен")

@@ -92,10 +92,11 @@ internal object SourceHttp {
         })
     }
 
-    private suspend fun request(source: String, timeoutSeconds: Long, block: suspend () -> NiceResponse): NiceResponse = try {
+    private suspend fun request(source: String, timeoutSeconds: Long, allowNotFound: Boolean = false,
+        block: suspend () -> NiceResponse): NiceResponse = try {
         val response = withTimeoutOrNull((timeoutSeconds + 1) * 1_000) { block() }
             ?: throw ErrorLoadingException("$source: сервер не ответил вовремя через эту сеть")
-        if (response.code !in 200..299) {
+        if (response.code !in 200..299 && !(allowNotFound && response.code == 404)) {
             response.okhttpResponse.close()
             throw ErrorLoadingException("$source: сервер вернул HTTP ${response.code}")
         }
@@ -143,9 +144,11 @@ internal object SourceHttp {
         }
 
     suspend fun post(source: String, url: String, data: Map<String, String>, timeoutSeconds: Long = REQUEST_SECONDS,
-        headers: Map<String,String> = emptyMap(), referer: String? = null): NiceResponse {
+        headers: Map<String,String> = emptyMap(), referer: String? = null, allowNotFound: Boolean = false): NiceResponse {
         require(timeoutSeconds in 1..45)
-        return request(source, timeoutSeconds) { requests().post(url, data = data, timeout = timeoutSeconds, headers = headers, referer = referer) }
+        return request(source, timeoutSeconds, allowNotFound) {
+            requests().post(url, data = data, timeout = timeoutSeconds, headers = headers, referer = referer)
+        }
     }
 
     suspend fun accessibleMp4(url: String, referer: String): Boolean = try {

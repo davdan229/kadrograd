@@ -171,15 +171,15 @@ class ZonaProvider(baseUrl: String) : QualityProvider() {
         val input = query.trim()
         if (input.isBlank()) return emptyList()
         val results = searchOnce(input)
-        val title = ZonaSearch.normalize(input)
+        val title = TitleSearch.normalize(input)
         if (results.any {
-            val found = ZonaSearch.normalize(it.name)
+            val found = TitleSearch.normalize(it.name)
             found == title || found.startsWith("$title ") || title.startsWith("$found ")
         }) {
-            return results.sortedByDescending { ZonaSearch.normalize(it.name) == title }
+            return results.sortedByDescending { TitleSearch.normalize(it.name) == title }
         }
         return coroutineScope {
-            ZonaSearch.probes(input).map { probe ->
+            TitleSearch.probes(input).map { probe ->
                 async {
                     withTimeoutOrNull(4_000) {
                         try { searchOnce(probe) }
@@ -187,7 +187,7 @@ class ZonaProvider(baseUrl: String) : QualityProvider() {
                     }.orEmpty()
                 }
             }.awaitAll().flatten().distinctBy { it.url }.mapNotNull { result ->
-                ZonaSearch.distance(title, ZonaSearch.normalize(result.name))?.let { it to result }
+                TitleSearch.distance(title, TitleSearch.normalize(result.name))?.let { it to result }
             }.sortedBy { it.first }.map { it.second }.let { (it + results).distinctBy { card -> card.url } }
         }
     }

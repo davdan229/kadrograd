@@ -157,20 +157,28 @@ class VostProvider(baseUrl: String) : QualityProvider() {
             runCatching { URI(absolute(it.attr("href"))).path == "${section}page/${page + 1}/" }.getOrDefault(false)
         })
     }
-    override suspend fun search(query: String): List<SearchResponse> {
-        if (query.isBlank()) return emptyList()
+    override suspend fun search(query: String): List<SearchResponse> = TitleSearch.anime(query, ::searchOnce)
+
+    private suspend fun searchOnce(query: String): List<SearchResponse> {
         val web = withTimeoutOrNull(4_000) {
             try { webSearch(query) }
             catch (_: ErrorLoadingException) { null }
         }
-        if (web != null) return web
+        if (!web.isNullOrEmpty()) return web
         val endpoint = searchEndpoint ?: "https://api.animevost.org/v1/search".takeIf {
             mainUrl in setOf("https://v14.vost.pw", "https://animevost.org")
-        } ?: throw ErrorLoadingException("AnimeVost: поиск зеркала недоступен")
-        val raw = SourceHttp.post("AnimeVost", endpoint, mapOf("name" to query.trim()), timeoutSeconds = 6).text
-        val node = tryParseJson<JsonNode>(raw)?.takeIf { it.path("data").isArray }
-            ?: throw ErrorLoadingException("AnimeVost: изменился формат API поиска")
-        return apiCards(node)
+        } ?: return web ?: throw ErrorLoadingException("AnimeVost: поиск зеркала недоступен")
+        return try {
+            val response = SourceHttp.post("AnimeVost", endpoint, mapOf("name" to query), timeoutSeconds = 6, allowNotFound = true)
+            val node = tryParseJson<JsonNode>(response.text)
+            when {
+                response.code == 404 && node?.path("error")?.asText() == "Ничего не найдено" -> emptyList()
+                response.code in 200..299 && node != null && node.path("data").isArray -> apiCards(node)
+                else -> throw ErrorLoadingException("AnimeVost: изменился формат API поиска")
+            }
+        } catch (failure: ErrorLoadingException) {
+            web ?: throw failure
+        }
     }
 
     private suspend fun webSearch(query: String): List<SearchResponse> {
