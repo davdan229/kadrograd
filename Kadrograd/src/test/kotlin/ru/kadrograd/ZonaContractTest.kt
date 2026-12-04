@@ -203,6 +203,35 @@ class ZonaContractTest {
         assertEquals(2, requests.count { it.url.encodedPath == "/api/movies/film" })
     }
 
+    @Test fun exactPublicMoviePageCanSupplyMetadataWhenTheCatalogDoesNotRespond() = runBlocking {
+        var canonical = "$base/movies/film"
+        reply = { req -> when (req.url.encodedPath) {
+            "/api/movies/film" -> 403 to ""
+            "/movies/film" -> 200 to """<link rel="canonical" href="$canonical">
+                <meta property="og:type" content="video.movie">
+                <meta property="og:title" content="Фильм (2008)">
+                <meta property="video:duration" content="6300">
+                <meta name="ya:ovs:content_id" content="412344">
+                <meta name="ya:ovs:poster" content="$base/cover.jpg">
+                <meta name="ya:ovs:genre" content="мультфильм">
+                <h1>Фильм</h1>"""
+            else -> 404 to ""
+        } }
+        val movie = provider.load("$base/movies/film") as MovieLoadResponse
+        assertEquals(2008, movie.year)
+        assertEquals(105, movie.duration)
+        assertEquals(TvType.Cartoon, movie.type)
+        assertEquals("$base/cover.jpg", movie.posterUrl)
+        assertEquals(ZonaProvider.PlaybackRef(movie.url, 412344).toJson(), movie.dataUrl)
+        canonical = "$base/movies/different-edition"
+        try {
+            provider.load(movie.url)
+            fail("A different movie page must not be used")
+        } catch (expected: ErrorLoadingException) {
+            assertTrue(expected.message.orEmpty().contains("403"))
+        }
+    }
+
     @Test fun filePublicationTagsCannotAdvertiseUnverifiedUhd() = runBlocking {
         setup(streamBody = """[{"url":"$base/720.mp4","resolution":"720p","translation":"Дубляж [Rus | 4K, SDR]"}]""")
         val links = mutableListOf<ExtractorLink>()

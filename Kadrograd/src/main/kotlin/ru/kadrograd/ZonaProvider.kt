@@ -242,10 +242,47 @@ class ZonaProvider(baseUrl: String) : QualityProvider() {
         return (m.groupValues[1] == "tvseries") to m.groupValues[2]
     }
     private suspend fun details(series: Boolean, slug: String, season: Int? = null): Title {
-        val title = json<Detail>("$mainUrl/api/${if (series) "series" else "movies"}/$slug" + (season?.let { "?season=$it" } ?: "")).data
-            ?: error("карточка не найдена")
+        val endpoint = "$mainUrl/api/${if (series) "series" else "movies"}/$slug" + (season?.let { "?season=$it" } ?: "")
+        val detail = try { json<Detail>(endpoint) }
+        catch (failure: ErrorLoadingException) {
+            if (series) throw failure
+            return publicMovieDetails(slug) ?: throw failure
+        }
+        val title = detail.data ?: error("карточка не найдена")
         if (title.slug != slug || title.trailer || title.kpId == null) error("карточка не содержит доступного произведения")
         return title
+    }
+
+    private suspend fun publicMovieDetails(slug: String): Title? {
+        val page = "$mainUrl/movies/$slug"
+        return try {
+            SourceHttp.readEndpoint(page, headers + mapOf("Accept" to "text/html", "Referer" to "$mainUrl/"), 7) { raw ->
+                val body = raw.body.source()
+                require(!body.request(2_000_001)) { "Movie page exceeds the catalog limit" }
+                org.jsoup.Jsoup.parse(body.readUtf8(), page)
+            }.let { doc ->
+                fun meta(key: String) = doc.selectFirst("meta[name='$key'], meta[property='$key']")
+                    ?.attr("content")?.takeIf(String::isNotBlank)
+                if (doc.selectFirst("link[rel=canonical]")?.absUrl("href") != page || meta("og:type") != "video.movie") return null
+                val kpId = meta("ya:ovs:content_id")?.toIntOrNull()?.takeIf { it > 0 } ?: return null
+                val name = doc.selectFirst("h1")?.text()?.takeIf(String::isNotBlank) ?: return null
+                val year = Regex("\\((\\d{4})\\)").find(meta("og:title").orEmpty())?.groupValues?.get(1)?.toIntOrNull()
+                val tags = doc.select("meta[name='ya:ovs:genre'],meta[property='ya:ovs:genre']").mapNotNull { item ->
+                    val label = item.attr("content").trim().takeIf(String::isNotEmpty) ?: return@mapNotNull null
+                    val key = when (label.lowercase(Locale.ROOT)) {
+                        "аниме" -> "anime"
+                        "мультфильм" -> "multfilm"
+                        else -> label
+                    }
+                    Tag(slug = key, title = label, type = "genre")
+                }
+                Title(slug = slug, title = name, cover = meta("ya:ovs:poster"), year = year,
+                    rating = meta("ya:ovs:rating")?.toDoubleOrNull(),
+                    duration = meta("video:duration")?.toIntOrNull()?.takeIf { it >= 60 }?.div(60),
+                    description = meta("description"), kpId = kpId, meta = Meta(tags))
+            }
+        } catch (_: java.io.IOException) { null }
+          catch (_: IllegalArgumentException) { null }
     }
     private fun LoadResponse.applyDetails(title: Title, poster: String?) {
         posterUrl = poster
