@@ -169,7 +169,7 @@ class KadrogradHomeTest {
         val movie = api.load(card.url) as MovieLoadResponse
         val links = mutableListOf<ExtractorLink>()
         api.loadLinks(movie.dataUrl, false, {}, links::add)
-        val link = links.single { it.quality == 2160 && it.name.startsWith("Blender Foundation") }
+        val link = links.first { it.quality == 2160 && it.name.startsWith("Blender Foundation") }
         val transferred = AtomicLong()
         val transfer = object : TransferListener {
             override fun onTransferInitializing(source: DataSource, spec: DataSpec, network: Boolean) {

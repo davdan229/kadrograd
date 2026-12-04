@@ -12,6 +12,24 @@ import org.junit.Test
 import java.io.IOException
 
 class BlenderUhdTest {
+    @Test fun theVerifiedCueIndexIsServedWithoutAnotherNetworkRequest() {
+        MockWebServer().use { server ->
+            server.start()
+            val url = server.url("/film.webm")
+            val index = BlenderUhd.CueBlock(3_999_996, "cues".toByteArray())
+            val client = OkHttpClient.Builder()
+                .addInterceptor(BlenderUhd.rangeInterceptor(url.toString(), 4_000_000, index))
+                .build()
+            val request = Request.Builder().url(url).header("Range", "bytes=3999996-").build()
+            client.newCall(request).execute().use {
+                assertEquals(206, it.code)
+                assertEquals("bytes 3999996-3999999/4000000", it.header("Content-Range"))
+                assertEquals("cues", it.body.string())
+            }
+            assertEquals(0, server.requestCount)
+        }
+    }
+
     @Test fun retriesWhenServerReturnsTheWholeVideoForATailRequest() {
         MockWebServer().use { server ->
             server.enqueue(MockResponse.Builder().body("whole video").build())

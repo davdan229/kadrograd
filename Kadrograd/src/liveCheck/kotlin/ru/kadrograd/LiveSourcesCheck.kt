@@ -20,6 +20,15 @@ class LiveSourcesCheck {
         assertNotNull(BlenderUhd.videoInterceptor(video.url))
     }
 
+    @Test fun blenderFoundationUhdWebmIncludesAReachableCueIndex() = runBlocking {
+        for (film in BlenderUhd.films.filter { it.mp4 == null }) {
+            val video = checkNotNull(BlenderUhd.uhd(film)) { "Missing 4K stream: ${film.slug}" }
+            assertTrue(video.variant.isFourK)
+            val cues = checkNotNull(video.cues)
+            assertEquals(video.size, cues.start + cues.bytes.size)
+        }
+    }
+
     @Test fun zonaReportedCardsAndTypoSearchRemainLoadable() = runBlocking {
         val api = ZonaProvider("https://w1.zona.im")
         for (query in listOf("Спецы", "Невский", "Ганибал")) {

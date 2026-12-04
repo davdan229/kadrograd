@@ -5,8 +5,11 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import okhttp3.CacheControl
 import okhttp3.Interceptor
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody
+import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.BufferedSource
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
@@ -24,7 +27,9 @@ internal object BlenderUhd {
     val headers = mapOf("User-Agent" to "Kadrograd/1.1 (https://github.com/davdan229/kadrograd)")
 
     data class Film(val slug: String, val kpId: Int, val path: String, val seconds: Int, val mp4: String? = null)
-    data class Video(val url: String, val variant: ZonaTracks.Variant, val quality: Int, val size: Long) {
+    data class CueBlock(val start: Long, val bytes: ByteArray)
+    data class Video(val url: String, val variant: ZonaTracks.Variant, val quality: Int, val size: Long,
+        val cues: CueBlock? = null) {
         val container get() = if (url.endsWith(".mp4")) "MP4" else "WebM"
     }
     val films = listOf(
@@ -35,11 +40,12 @@ internal object BlenderUhd {
     )
 
     suspend fun uhd(film: Film): Video? = officialMp4(film) ?: verify("$origin/${film.path}", 2160, film.seconds)
+        ?: transcode(film, 2160)
 
     fun videoInterceptor(url: String): Interceptor? =
-        verified[url]?.second?.let { rangeInterceptor(it.url, it.size) }
+        verified[url]?.second?.let { rangeInterceptor(it.url, it.size, it.cues) }
 
-    internal fun rangeInterceptor(url: String, size: Long) = Interceptor { chain ->
+    internal fun rangeInterceptor(url: String, size: Long, cues: CueBlock? = null) = Interceptor { chain ->
         val request = chain.request()
         if (request.method != "GET" || request.url.toString() != url) {
             return@Interceptor chain.proceed(request)
@@ -61,6 +67,12 @@ internal object BlenderUhd {
         val range = builder.build()
         val expected = "bytes $start-$end/$size"
         val length = end - start + 1
+        if (cues != null && start == cues.start && cues.bytes.size.toLong() == length) {
+            return@Interceptor Response.Builder().request(range).protocol(Protocol.HTTP_1_1)
+                .code(206).message("Partial Content")
+                .header("Content-Range", expected).header("Content-Length", length.toString())
+                .body(cues.bytes.toResponseBody("video/webm".toMediaType())).build()
+        }
         fun Response.matches(from: Long = start): Boolean {
             val declared = body.contentLength()
             if (declared != -1L && declared != end - from + 1) return false
@@ -115,15 +127,17 @@ internal object BlenderUhd {
         throw IOException("Unexpected media byte range: requested $expected, received $received")
     }
 
-    suspend fun choices(film: Film): List<Video> = coroutineScope {
+    private suspend fun transcode(film: Film, quality: Int): Video? {
         val file = film.path.substringAfterLast('/')
-        suspend fun transcode(quality: Int) =
-            verify("$origin/transcoded/${film.path}/$file.${quality}p.vp9.webm", quality, film.seconds)
+        return verify("$origin/transcoded/${film.path}/$file.${quality}p.vp9.webm", quality, film.seconds)
+    }
+
+    suspend fun choices(film: Film): List<Video> = coroutineScope {
         val primary = listOf(async { officialMp4(film) }, async { verify("$origin/${film.path}", 2160, film.seconds) },
-            async { transcode(1080) }, async { transcode(720) })
+            async { transcode(film, 2160) }, async { transcode(film, 1080) }, async { transcode(film, 720) })
             .awaitAll()
         val smaller = listOf(1440, 480, 360, 240).chunked(2).flatMap { batch ->
-            batch.map { quality -> async { transcode(quality) } }.awaitAll()
+            batch.map { quality -> async { transcode(film, quality) } }.awaitAll()
         }
         (primary + smaller).filterNotNull().sortedByDescending { it.quality }
     }
@@ -155,7 +169,7 @@ internal object BlenderUhd {
     private suspend fun verify(url: String, quality: Int, duration: Int): Video? {
         recent(url)?.let { return it }
         return try {
-            SourceHttp.readEndpoint(url, headers + ("Range" to "bytes=0-${prefixSize - 1}"), 4) { response ->
+            val (video, cueStart) = SourceHttp.readEndpoint(url, headers + ("Range" to "bytes=0-${prefixSize - 1}"), 4) { response ->
                 val bytes = response.body.source()
                 val prefix = "bytes 0-${prefixSize - 1}/"
                 val size = response.header("Content-Range")?.takeIf { it.startsWith(prefix) }
@@ -164,13 +178,36 @@ internal object BlenderUhd {
                     response.header("Content-Type")?.substringBefore(';') != "video/webm") {
                     throw IOException("Expected a WebM byte range")
                 }
-                val variant = WebmPrefix(bytes.readByteArray(prefixSize.toLong())).video(duration)
+                val metadata = WebmPrefix(bytes.readByteArray(prefixSize.toLong()))
+                val variant = metadata.video(duration)
                     ?: throw IOException("Expected full film with supported audio and video tracks")
                 val correctSize = if (quality == 2160) variant.isFourK else variant.width == widths[quality]
                 if (!correctSize) throw IOException("Unexpected WebM resolution")
-                Video(url, variant, quality, size)
-            }.also { verified[url] = System.nanoTime() to it }
+                Video(url, variant, quality, size) to if (quality == 2160) metadata.cueStart() else null
+            }
+            val playable = if (quality == 2160) {
+                val cues = readCues(url, cueStart ?: return null, video.size) ?: return null
+                video.copy(cues = cues)
+            } else video
+            playable.also { verified[url] = System.nanoTime() to it }
         } catch (_: IOException) { null }
+    }
+
+    private suspend fun readCues(url: String, start: Long, size: Long): CueBlock? {
+        val length = size - start
+        if (start <= 0 || length !in 4L..maxTailSize) return null
+        val end = size - 1
+        return SourceHttp.readEndpoint(url, headers + mapOf(
+            "Range" to "bytes=$start-$end", "Accept-Encoding" to "identity"), 4) { response ->
+            if (response.code != 206 || response.header("Content-Range") != "bytes $start-$end/$size") {
+                throw IOException("Expected the WebM cue index")
+            }
+            val bytes = response.body.source().readByteArray(length)
+            if (!bytes.copyOf(4).contentEquals(byteArrayOf(0x1c, 0x53, 0xbb.toByte(), 0x6b))) {
+                throw IOException("Invalid WebM cue index")
+            }
+            CueBlock(start, bytes)
+        }
     }
 
     private class WebmPrefix(private val data: ByteArray) {
@@ -220,10 +257,21 @@ internal object BlenderUhd {
             String(data, it.start, it.end - it.start, Charsets.US_ASCII)
         }
 
+        private fun segment(): Element? = children(0, data.size).take(2).toList().let { elements ->
+            if (elements.firstOrNull()?.id == 0x1a45dfa3) elements.getOrNull(1)?.takeIf { it.id == 0x18538067 } else null
+        }
+
+        fun cueStart(): Long? {
+            val segment = segment() ?: return null
+            return segment.child(0x114d9b74)?.children()?.firstNotNullOfOrNull { seek ->
+                if (seek.id == 0x4dbb && seek.child(0x53ab)?.unsigned() == 0x1c53bb6bL) {
+                    seek.child(0x53ac)?.unsigned()?.let { segment.start + it }
+                } else null
+            }
+        }
+
         fun video(expectedSeconds: Int): ZonaTracks.Variant? {
-            val root = children(0, data.size).iterator()
-            if (!root.hasNext() || root.next().id != 0x1a45dfa3 || !root.hasNext()) return null
-            val segment = root.next().takeIf { it.id == 0x18538067 } ?: return null
+            val segment = segment() ?: return null
             val info = segment.child(0x1549a966) ?: return null
             val timeScale = info.child(0x2ad7b1)?.unsigned() ?: 1_000_000L
             val duration = (info.child(0x4489)?.decimal() ?: return null) * timeScale / 1_000_000_000
