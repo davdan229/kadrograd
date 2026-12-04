@@ -25,13 +25,17 @@ class Mp4DimensionsTest {
         assertEquals(ZonaTracks.Variant(1280, 720), tail.variant)
     }
 
-    private fun track(handler: String, width: Int, height: Int): ByteArray {
-        val sample = ByteBuffer.allocate(28).putShort(24, width.toShort()).putShort(26, height.toShort()).array()
-        val table = atom("stsd", ByteBuffer.allocate(8).putInt(0).putInt(1).array() + atom("avc1", sample))
-        return atom("trak", atom("mdia", atom("hdlr", ByteArray(8) + handler.toByteArray()) +
-            atom("minf", atom("stbl", table))))
-    }
-
-    private fun atom(type: String, body: ByteArray): ByteArray =
-        ByteBuffer.allocate(8 + body.size).putInt(8 + body.size).put(type.toByteArray()).put(body).array()
 }
+
+internal fun mp4WithVideoDimensions(width: Int, height: Int): ByteArray =
+    atom("ftyp", "isom".toByteArray()) + atom("moov", track("vide", width, height))
+
+private fun track(handler: String, width: Int, height: Int): ByteArray {
+    val sample = ByteBuffer.allocate(28).putShort(24, width.toShort()).putShort(26, height.toShort()).array()
+    val table = atom("stsd", ByteBuffer.allocate(8).putInt(0).putInt(1).array() + atom("avc1", sample))
+    return atom("trak", atom("mdia", atom("hdlr", ByteArray(8) + handler.toByteArray()) +
+        atom("minf", atom("stbl", table))))
+}
+
+private fun atom(type: String, body: ByteArray): ByteArray =
+    ByteBuffer.allocate(8 + body.size).putInt(8 + body.size).put(type.toByteArray()).put(body).array()

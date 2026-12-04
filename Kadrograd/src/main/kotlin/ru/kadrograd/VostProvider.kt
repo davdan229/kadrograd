@@ -338,13 +338,17 @@ class VostProvider(baseUrl: String) : QualityProvider() {
             val frame = SourceHttp.get("AnimeVost", "$mainUrl/frame5.php?play=$video&_=${System.currentTimeMillis()}", "$mainUrl/", headers = browserHeaders)
             if (frame.code !in 200..299) throw ErrorLoadingException("AnimeVost: плеер зеркала вернул HTTP ${frame.code}")
             coroutineScope { candidates(frame.text, video).map { url -> async {
-                probes.withPermit { url.takeIf { SourceHttp.accessibleMp4(it, "$mainUrl/") } }
+                probes.withPermit {
+                    val media = SourceHttp.probeMp4(url, "$mainUrl/", emptyMap())
+                    if (media == null && !SourceHttp.accessibleMp4(url, "$mainUrl/")) null
+                    else url to media?.variant
+                }
             } }.awaitAll().filterNotNull() }
         } ?: throw ErrorLoadingException("AnimeVost: видеосерверы не ответили за 28 секунд")
         if (found.isEmpty()) throw ErrorLoadingException("AnimeVost: доступных видеосерверов в этой сети не найдено")
-        val links = found.map { url ->
+        val links = found.map { (url, dimensions) ->
             val path = URI(url).path
-            val quality = when {
+            val quality = dimensions?.playbackQuality ?: when {
                 path.contains("/1080/") || path.contains("/1080p/") -> 1080
                 path.contains("/720/") || path.contains("/720p/") -> 720
                 else -> 480

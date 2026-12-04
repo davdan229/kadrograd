@@ -15,11 +15,15 @@ class VostContractTest {
     private lateinit var provider: VostProvider
     private val requests = mutableListOf<RecordedRequest>()
     private var reply: (RecordedRequest) -> Pair<Int, String> = { 404 to "" }
+    private var mp4Fixture: Pair<String, ByteArray>? = null
     @Before fun start() {
         server = MockWebServer()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 requests += request
+                mp4Fixture?.takeIf { it.first == request.url.encodedPath }?.let { fixture ->
+                    return MockResponse.Builder().code(206).body(okio.Buffer().write(fixture.second)).build()
+                }
                 val (code, body) = reply(request)
                 return MockResponse.Builder().code(code).body(body).build()
             }
@@ -28,6 +32,16 @@ class VostContractTest {
         provider = VostProvider(server.url("/").toString().trimEnd('/'))
     }
     @After fun stop() { server.close() }
+
+    @Test fun verifiesResolutionFromTheMediumWhenTheMirrorPathIsWrong() = runBlocking {
+        setup("""{"file":"${provider.mainUrl}/sd/101.mp4"}""")
+        mp4Fixture = "/sd/101.mp4" to mp4WithVideoDimensions(1280, 720)
+        val links = mutableListOf<ExtractorLink>()
+        assertTrue(provider.loadLinks(VostProvider.EpisodeRef(154, "101.mp4").toJson(), false, {}, links::add))
+        assertEquals(720, links.single().quality)
+        assertTrue(links.single().name.contains("720p"))
+    }
+
     private fun release(type: String = "ТВ", id: Int = 154) = """
         <input name="story"><div class="global_search"></div><div class="shortstory"><div class="shortstoryHead"><h2>
         <a href="/tip/tv/$id-death-note.html">Тетрадь Смерти / Death Note</a></h2></div>
@@ -161,7 +175,7 @@ class VostContractTest {
         assertTrue(provider.loadLinks(data, false, {}, links::add))
         assertTrue(links.single().url.contains("token=fresh"))
         assertEquals(720, links.single().quality)
-        assertTrue(requests.any { it.headers["Range"] == "bytes=0-31" })
+        assertTrue(requests.any { it.url.encodedPath.endsWith(".mp4") && it.headers["Range"]?.startsWith("bytes=0-") == true })
         assertFalse(requests.any { it.url.encodedPath.startsWith("/v1/") })
     }
     @Test fun inaccessibleMediaIsNotSentToPlayer() = runBlocking {
@@ -172,6 +186,19 @@ class VostContractTest {
         try { provider.loadLinks(VostProvider.EpisodeRef(154, "101.mp4").toJson(), false, {}, links::add); fail("Blocked CDN") }
         catch (expected: ErrorLoadingException) { assertTrue(expected.message.orEmpty().contains("видеосерверов")) }
         assertTrue(links.isEmpty())
+    }
+
+    @Test fun mirrorWithOnlyTheShortProbeCanStillPlay() = runBlocking {
+        setup()
+        val original = reply
+        reply = { request ->
+            if (request.url.encodedPath.endsWith(".mp4") && request.headers["Range"] != "bytes=0-31") 416 to ""
+            else original(request)
+        }
+        val links = mutableListOf<ExtractorLink>()
+        assertTrue(provider.loadLinks(VostProvider.EpisodeRef(154, "101.mp4").toJson(), false, {}, links::add))
+        assertEquals(720, links.single().quality)
+        assertTrue(requests.any { it.headers["Range"] == "bytes=0-31" })
     }
     @Test fun missingEpisodeCannotBecomeAnotherEpisode() = runBlocking {
         setup()
