@@ -17,6 +17,7 @@ HASHES = {
     BASE + "utils/InAppUpdater.kt": "11e1a1fbc74f820d84b08a57e74f0e168b311e6e28e8f4d235047672dfc849e7",
     BASE + "plugins/PluginManager.kt": "624f571a6cdb25fd4bc34c70e1b23ed541eb94fc34cf235d418a2e6975d6413e",
     BASE + "ui/home/HomeViewModel.kt": "7efc2bdacb5fe34bfad05833c5a2e1d3b1362d0a0f16538ce663aa2e3d40b4bd",
+    BASE + "ui/APIRepository.kt": "6def175341f274c00b38e6213186df1afcce9edcf5c43142a5e32651453ae0c8",
     BASE + "ui/result/EpisodeAdapter.kt": "b377967f8b5663a3949836af46773cec8f83ef52c9cfb184de042c0626143f9e",
     BASE + "ui/result/ResultFragmentPhone.kt": "f6dabd385895cb88f3201f632c413d337a4d72289b7f7d28bf87d9ffbe1967a1",
     BASE + "ui/result/ResultViewModel2.kt": "9a44eb8865d9dca08302751d6a36b651181bb848f2507ecf85570a933e37f4d5",
@@ -617,6 +618,12 @@ dependencies {
                 } catch (e: Exception) {""", """                        _preview.postValue(Resource.Success((previewResponsesAdded.size < currentShuffledList.size) to previewResponses))
                     }
                 } catch (e: Exception) {""")
+
+    path = BASE + "ui/APIRepository.kt"
+    changes[path] = replace_once(changes[path], """                    if (api.sequentialMainPage) {""",
+        """                    if (KadrogradHomeRows.supports(api)) {
+                        KadrogradHomeRows.load(api, page)
+                    } else if (api.sequentialMainPage) {""")
 
     path = BASE + "plugins/PluginManager.kt"
     changes[path] = replace_once(changes[path], """    suspend fun ___DO_NOT_CALL_FROM_A_PLUGIN_loadAllOnlinePlugins(context: Context) {
