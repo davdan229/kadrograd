@@ -70,6 +70,7 @@ args = ['am', 'instrument', '-w', '-r', '-e', 'movieQuery', os.environ['KADROGRA
         '-e', 'movieVoice', os.environ.get('KADROGRAD_MOVIE_VOICE') or '',
         '-e', 'movieQuality', os.environ.get('KADROGRAD_MOVIE_QUALITY') or '1080',
         '-e', 'expectedHeight', os.environ.get('KADROGRAD_EXPECTED_HEIGHT') or '',
+        '-e', 'expectedDurationSeconds', os.environ.get('KADROGRAD_EXPECTED_DURATION_SECONDS') or '',
         '-e', 'movieFormat', os.environ.get('KADROGRAD_MOVIE_FORMAT') or 'auto',
         '-e', 'sourceName', os.environ.get('KADROGRAD_SOURCE_NAME') or 'Кадроград · Zona',
         '-e', 'seasonNumber', os.environ.get('KADROGRAD_SEASON_NUMBER') or '',

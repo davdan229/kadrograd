@@ -45,8 +45,10 @@ class LiveDownloadTest {
         val movieYear = arguments.getString("movieYear")?.toIntOrNull()
         val movieVoice = arguments.getString("movieVoice")?.takeIf(String::isNotBlank)
         val expectedHeight = arguments.getString("expectedHeight")?.toIntOrNull()
+        val expectedDuration = arguments.getString("expectedDurationSeconds")?.takeIf(String::isNotBlank)?.toLong()
         val keepOnFailure = arguments.getString("keepOnFailure") == "true"
         require(query.isNotBlank()) { "movieQuery is required for the opt-in live transfer" }
+        require(expectedDuration == null || expectedDuration in 1L..86_400L) { "Invalid expected duration" }
         val directory = File(context.getExternalFilesDir(null), "live-download-${System.nanoTime()}").apply { mkdirs() }
         val id = -75184910
         val preferences = PreferenceManager.getDefaultSharedPreferences(context)
@@ -150,10 +152,15 @@ class LiveDownloadTest {
                     instrumentation.runOnMainSync {
                         val exo = checkNotNull(player)
                         exo.pause()
-                        assertTrue(exo.duration > (if (selectedEpisode == null) 60 else 15) * 60_000L)
-                        title.duration?.takeIf { it > 0 }?.let { minutes ->
-                            assertTrue("The saved movie ends before its catalog duration",
-                                exo.duration >= (minutes - 3).coerceAtLeast(1) * 60_000L)
+                        if (expectedDuration != null) {
+                            assertEquals("Unexpected saved duration", expectedDuration.toDouble(),
+                                exo.duration / 1_000.0, 5.0)
+                        } else {
+                            assertTrue(exo.duration > (if (selectedEpisode == null) 60 else 15) * 60_000L)
+                            title.duration?.takeIf { it > 0 }?.let { minutes ->
+                                assertTrue("The saved movie ends before its catalog duration",
+                                    exo.duration >= (minutes - 3).coerceAtLeast(1) * 60_000L)
+                            }
                         }
                         val video = checkNotNull(exo.videoFormat) { "CloudStream could not read the saved video format" }
                         val audioTracks = exo.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
