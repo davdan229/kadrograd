@@ -100,7 +100,7 @@ class VostProvider(baseUrl: String) : QualityProvider() {
         mainUrl in setOf("https://v14.vost.pw", "https://animevost.org")
     }
 
-    private suspend fun apiMainPage(page: Int, request: MainPageRequest): HomePageResponse {
+    internal suspend fun apiMainPage(page: Int, request: MainPageRequest): HomePageResponse {
         val endpoint = catalogOrigin() ?: throw ErrorLoadingException("AnimeVost: каталог зеркала недоступен")
         val node = catalogMutex.withLock {
             val cached = cachedCatalog

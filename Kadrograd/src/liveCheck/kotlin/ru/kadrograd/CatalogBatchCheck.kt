@@ -15,6 +15,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.net.URI
@@ -23,6 +25,19 @@ import java.util.concurrent.ConcurrentLinkedQueue
 
 /** Opt-in inventory and link checks. Full transfer and decoding use the Android checks. */
 class CatalogBatchCheck {
+    @Test fun verifiesStableCardReferences() {
+        assertEquals("/index.php?newsid=1904", cardReference("vost", "/tip/tv/1904-first.html"))
+        assertEquals("/index.php?newsid=1904", cardReference("vost", "/index.php?id=1904"))
+        assertEquals("/index.php?newsid=2816", cardReference("vost", "/index.php?newsid=2816"))
+        assertEquals("/movies/sample-film", cardReference("zona", "/movies/sample-film"))
+        assertEquals("/api/v1/anime/releases/4578", cardReference("libria", "/api/v1/anime/releases/4578"))
+        assertNull(cardReference("vost", "/index.php?newsid=1904&token=value"))
+        assertNull(cardReference("vost", "/index.php?newsid=0"))
+        assertNull(cardReference("vost", "//example.org/index.php?newsid=1904"))
+        assertNull(cardReference("zona", "/movies/sample-film?token=value"))
+        assertNull(cardReference("libria", "/api/v1/anime/releases/4578#fragment"))
+    }
+
     @Test fun auditCatalogBatch() = runBlocking {
         val source = System.getenv("KADROGRAD_AUDIT_SOURCE").orEmpty()
         assumeTrue("Set KADROGRAD_AUDIT_SOURCE to run the catalog audit", source.isNotBlank())
@@ -33,6 +48,8 @@ class CatalogBatchCheck {
             else -> error("Unknown source")
         }
         val page = input("PAGE", 1, 1..10_000)
+        val pages = input("PAGES", 1, 1..100)
+        val inventoryOnly = System.getenv("KADROGRAD_AUDIT_INVENTORY_ONLY") == "true"
         val row = input("ROW", 0, 0..1_000)
         val count = input("COUNT", 3, 1..10)
         val episodeOffset = input("EPISODE_OFFSET", 0, 0..10_000)
@@ -45,23 +62,62 @@ class CatalogBatchCheck {
             println("Catalog audit: " + (mapOf("source" to source, "network" to network, "started" to started) + fields).toJson())
         }
         val exactCard = System.getenv("KADROGRAD_AUDIT_CARD")?.takeIf(String::isNotBlank)
-        val cards = if (exactCard != null) {
-            require(exactCard.startsWith('/') && !exactCard.startsWith("//") &&
-                URI(exactCard).rawPath == exactCard) { "Expected a public card path without query or fragment" }
-            listOf(IndexedValue(0, provider.mainUrl.trimEnd('/') + exactCard))
-        } else {
+        require(pages == 1 || inventoryOnly) { "Select inventory-only mode to list multiple pages" }
+        require(!inventoryOnly || exactCard == null) { "Inventory mode lists catalog pages" }
+        val origin = URI(provider.mainUrl)
+        suspend fun catalogPage(number: Int): Pair<List<Pair<String, String>>, Boolean> {
+            val pageRequest = MainPageRequest(request.name, request.data, request.horizontalImages)
             val response = withTimeout(45_000) {
-                provider.getMainPage(page, MainPageRequest(request.name, request.data, request.horizontalImages))
+                // AnimeVost's API and site use different page sizes and ordering.
+                if (inventoryOnly && provider is VostProvider) provider.apiMainPage(number, pageRequest)
+                else provider.getMainPage(number, pageRequest)
             } ?: error("No catalog response")
-            val catalog = response.items.flatMap { it.list }.map { it.url }.distinct()
-            report("stage" to "catalog", "section" to section, "page" to page, "cards" to catalog.size,
-                "nextPage" to response.hasNext, "nextRow" to (row + count).takeIf { it < catalog.size })
+            val entries = response.items.flatMap { it.list }.map { card ->
+                val uri = URI(card.url)
+                require(uri.scheme == origin.scheme && uri.rawAuthority == origin.rawAuthority) {
+                    "Catalog card belongs to another origin"
+                }
+                val ref = requireNotNull(cardReference(source, uri.rawPath + (uri.rawQuery?.let { "?$it" } ?: ""))) {
+                    "Unexpected card reference format in $source"
+                }
+                ref to card.url
+            }.distinctBy { it.first }
+            report("stage" to "catalog", "section" to section, "page" to number, "cards" to entries.size,
+                "nextPage" to response.hasNext, "nextRow" to (row + count).takeIf { !inventoryOnly && it < entries.size })
+            entries.forEachIndexed { index, (ref, _) ->
+                report("stage" to "inventory", "section" to section, "page" to number, "row" to index, "card" to ref)
+            }
+            return entries to response.hasNext
+        }
+        if (inventoryOnly) {
+            val seen = mutableSetOf<String>()
+            var pagesChecked = 0
+            var duplicateRows = 0
+            var endReached = false
+            for (number in page until minOf(page + pages, 10_001)) {
+                val (entries, hasNext) = catalogPage(number)
+                pagesChecked++
+                duplicateRows += entries.count { !seen.add(it.first) }
+                if (!hasNext) {
+                    endReached = true
+                    break
+                }
+            }
+            report("stage" to "inventory_summary", "section" to section, "firstPage" to page,
+                "pagesChecked" to pagesChecked, "uniqueCards" to seen.size, "duplicateRows" to duplicateRows,
+                "endReached" to endReached)
+            return@runBlocking
+        }
+        val cards = if (exactCard != null) {
+            val ref = requireNotNull(cardReference(source, exactCard)) { "Expected a public card reference for $source" }
+            listOf(IndexedValue(0, ref to (provider.mainUrl.trimEnd('/') + exactCard)))
+        } else {
+            val (catalog, _) = catalogPage(page)
             require(row in catalog.indices || (row == 0 && catalog.isEmpty())) { "Catalog row is not available on this page" }
             catalog.withIndex().drop(row).take(count)
         }
-        for ((index, url) in cards) {
-            // Results contain the public card path and details, never the transient playback URLs.
-            val cardId = url.substringBefore('#').substringBefore('?').removePrefix(provider.mainUrl)
+        for ((index, card) in cards) {
+            val (cardId, url) = card
             try {
                 val title = withTimeoutOrNull(45_000) { provider.load(url) }
                     ?: error("No title response")
@@ -170,5 +226,20 @@ class CatalogBatchCheck {
         val value = System.getenv("KADROGRAD_AUDIT_$name")?.toInt() ?: default
         require(value in range) { "$name must be in $range" }
         return value
+    }
+
+    private fun cardReference(source: String, ref: String): String? = when (source) {
+        "zona" -> ref.takeIf { zonaCard.matches(it) }
+        "libria" -> ref.takeIf { libriaCard.matches(it) }
+        "vost" -> (vostQuery.matchEntire(ref) ?: vostArticle.matchEntire(ref))
+            ?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it > 0 }?.let { "/index.php?newsid=$it" }
+        else -> null
+    }
+
+    private companion object {
+        val zonaCard = Regex("/(?:movies|tvseries)/[a-z0-9]+(?:-[a-z0-9]+)*")
+        val libriaCard = Regex("/api/v1/anime/releases/[1-9][0-9]*")
+        val vostQuery = Regex("""/index\.php\?(?:newsid|id)=(\d+)""")
+        val vostArticle = Regex("""/(?:[a-zA-Z0-9_-]+/)*(\d+)-[^/?#]+\.html""")
     }
 }
