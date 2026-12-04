@@ -6,6 +6,8 @@ import kotlinx.coroutines.coroutineScope
 import okhttp3.CacheControl
 import okhttp3.Interceptor
 import okhttp3.Response
+import okhttp3.ResponseBody
+import okio.BufferedSource
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -15,6 +17,7 @@ internal object BlenderUhd {
     private const val origin = "https://upload.wikimedia.org/wikipedia/commons"
     private const val prefixSize = 65_536
     private const val maxTailSize = 1_048_576L
+    private const val tailWindowPadding = 65_536L
     private val byteRange = Regex("""bytes=(\d+)-(\d*)""")
     private val widths = mapOf(1440 to 2560, 1080 to 1920, 720 to 1280, 480 to 854, 360 to 640, 240 to 426)
     private val verified = ConcurrentHashMap<String, Pair<Long, Video>>()
@@ -55,12 +58,12 @@ internal object BlenderUhd {
         val range = builder.build()
         val expected = "bytes $start-$end/$size"
         val length = end - start + 1
-        fun Response.matches(): Boolean {
+        fun Response.matches(from: Long = start): Boolean {
             val declared = body.contentLength()
-            if (declared != -1L && declared != length) return false
+            if (declared != -1L && declared != end - from + 1) return false
             return when (code) {
-                200 -> start == 0L && length == size && header("Content-Range") == null
-                206 -> header("Content-Range") == expected
+                200 -> from == 0L && end + 1 == size && header("Content-Range") == null
+                206 -> header("Content-Range") == "bytes $from-$end/$size"
                 else -> false
             }
         }
@@ -70,10 +73,12 @@ internal object BlenderUhd {
         }
         response.close()
         val retryRequest = range.newBuilder().cacheControl(CacheControl.FORCE_NETWORK)
-        if (start > 0L && end == size - 1 && length <= maxTailSize) {
+        val isShortTail = start > 0L && end == size - 1 && length <= maxTailSize
+        val isWikimedia = request.url.host == "upload.wikimedia.org"
+        if (isShortTail) {
             // Some caches return the whole object for the WebM cue index request.
             retryRequest.header("Range", "bytes=-$length")
-            if (request.url.host == "upload.wikimedia.org") {
+            if (isWikimedia) {
                 retryRequest.url(request.url.newBuilder().setQueryParameter("download", "1").build())
             }
         }
@@ -81,8 +86,29 @@ internal object BlenderUhd {
         if (retry.matches() || (!retry.isSuccessful && retry.code != 416)) {
             return@Interceptor retry.newBuilder().request(range).build()
         }
-        val received = retry.header("Content-Range") ?: "HTTP ${retry.code}"
+        var received = retry.header("Content-Range") ?: "HTTP ${retry.code}"
         retry.close()
+        if (isShortTail && isWikimedia && start > tailWindowPadding) {
+            val earlier = start - tailWindowPadding
+            val window = chain.proceed(range.newBuilder().cacheControl(CacheControl.FORCE_NETWORK)
+                .header("Range", "bytes=$earlier-$end").build())
+            if (window.matches(earlier)) {
+                // Present only the requested bytes to Media3 after discarding the bounded prefix.
+                val body = window.body
+                val source = body.source()
+                try { source.skip(tailWindowPadding) }
+                catch (error: IOException) { window.close(); throw error }
+                return@Interceptor window.newBuilder().request(range)
+                    .header("Content-Range", expected).header("Content-Length", length.toString())
+                    .body(object : ResponseBody() {
+                        override fun contentType() = body.contentType()
+                        override fun contentLength() = length
+                        override fun source(): BufferedSource = source
+                    }).build()
+            }
+            received = window.header("Content-Range") ?: "HTTP ${window.code}"
+            window.close()
+        }
         throw IOException("Unexpected WebM byte range: requested $expected, received $received")
     }
 

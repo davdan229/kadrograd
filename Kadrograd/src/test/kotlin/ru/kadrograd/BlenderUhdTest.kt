@@ -65,6 +65,35 @@ class BlenderUhdTest {
         }
     }
 
+    @Test fun readsOnlyCueBytesFromAWiderWikimediaRange() {
+        MockWebServer().use { server ->
+            repeat(2) { server.enqueue(MockResponse.Builder().body("whole video").build()) }
+            server.enqueue(MockResponse.Builder().code(206)
+                .addHeader("Content-Range", "bytes 3934460-3999999/4000000")
+                .body("p".repeat(65_536) + "cues").build())
+            server.start()
+
+            val url = "https://upload.wikimedia.org/film.webm".toHttpUrl()
+            val client = OkHttpClient.Builder()
+                .addInterceptor(BlenderUhd.rangeInterceptor(url.toString(), 4_000_000))
+                .addInterceptor { chain ->
+                    val request = chain.request()
+                    chain.proceed(request.newBuilder().url(server.url(request.url.encodedPath)).build())
+                }.build()
+            val request = Request.Builder().url(url).header("Range", "bytes=3999996-").build()
+
+            client.newCall(request).execute().use {
+                assertEquals(url, it.request.url)
+                assertEquals("bytes 3999996-3999999/4000000", it.header("Content-Range"))
+                assertEquals(4L, it.body.contentLength())
+                assertEquals("cues", it.body.string())
+            }
+            assertEquals("bytes=3999996-3999999", server.takeRequest().headers["Range"])
+            assertEquals("bytes=-4", server.takeRequest().headers["Range"])
+            assertEquals("bytes=3934460-3999999", server.takeRequest().headers["Range"])
+        }
+    }
+
     @Test fun retriesATruncatedResponseWhenResumingEarlierInTheFile() {
         MockWebServer().use { server ->
             server.enqueue(MockResponse.Builder().code(206)
