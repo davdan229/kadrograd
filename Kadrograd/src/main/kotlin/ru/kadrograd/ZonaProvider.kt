@@ -44,6 +44,8 @@ class ZonaProvider(baseUrl: String) : QualityProvider() {
     internal var uhdIndexUrl: String? = "https://raw.githubusercontent.com/davdan229/kadrograd/uhd-catalog/catalog.json"
         .takeIf { mainUrl == "https://w1.zona.im" }
     private val ua = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+    private val translationTags = Regex("""\s*\[([^\[\]]+)]""")
+    private val uhdTag = Regex("4K|UHD|2160p?", RegexOption.IGNORE_CASE)
     private val headers get() = mapOf("User-Agent" to ua)
     private val nativeTracks by lazy { ZonaTracks({streamApiOrigins},ua) }
     override fun getVideoInterceptor(extractorLink: ExtractorLink): okhttp3.Interceptor? =
@@ -52,8 +54,12 @@ class ZonaProvider(baseUrl: String) : QualityProvider() {
         val quality get() = variant?.playbackQuality ?: StreamTools.quality(stream.resolution).takeUnless { it >= 2160 } ?: 0
     }
     private data class Playback(val direct: List<VerifiedStream>, val native: List<ZonaTracks.Found>)
-    private data class OpenMovie(val origin: String, val title: Title, val loadedAt: Long)
-    @Volatile private var lastOpenMovie: OpenMovie? = null
+    private data class OpenMovie(val title: Title, val loadedAt: Long)
+    private val openMovies = java.util.Collections.synchronizedMap(
+        object : LinkedHashMap<Pair<String, String>, OpenMovie>(16, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<String, String>, OpenMovie>) = size > 16
+        }
+    )
     private fun escaped(value: String) = URLEncoder.encode(value, "UTF-8").replace("+", "%20")
     private fun error(message: String): Nothing = throw ErrorLoadingException("Zona: $message")
 
@@ -260,7 +266,7 @@ class ZonaProvider(baseUrl: String) : QualityProvider() {
         val kind = type(series, title.meta?.tags.orEmpty())
         val poster = detailPoster(title.cover, title.kpId)
         if (!series) {
-            lastOpenMovie = OpenMovie(mainUrl, title, System.nanoTime())
+            openMovies[mainUrl to slug] = OpenMovie(title, System.nanoTime())
             return newMovieLoadResponse(title.title, ref, kind, PlaybackRef(ref, title.kpId!!).toJson()) {
                 applyDetails(title, poster)
             }
@@ -398,9 +404,9 @@ class ZonaProvider(baseUrl: String) : QualityProvider() {
         val (series, slug) = identity(stored.page)
         if (stored.kpId <= 0 || (series && (stored.season == null || stored.episode == null || stored.season <= 0 || stored.episode <= 0))) return false
         val ref = mainUrl + pagePath(series, slug)
-        val openMovie = lastOpenMovie?.takeIf {
-            !series && it.origin == mainUrl && it.title.slug == slug && it.title.kpId == stored.kpId &&
-                System.nanoTime() - it.loadedAt in 0..60_000_000_000L
+        val openMovie = if (series) null else openMovies[mainUrl to slug]?.takeIf {
+            it.title.kpId == stored.kpId &&
+                System.nanoTime() - it.loadedAt in 0..java.util.concurrent.TimeUnit.MINUTES.toNanos(1)
         }
         val current = openMovie?.title ?: details(series, slug, stored.season)
         if (current.kpId != stored.kpId || (series && current.episodes.none { it.part == stored.episode && !it.banned })) error("выбранная серия больше не доступна")
@@ -499,7 +505,18 @@ class ZonaProvider(baseUrl: String) : QualityProvider() {
             val stream = verified.stream
             val hls = URI(stream.url).path.endsWith(".m3u8")
             val resolution = verified.variant?.dimensions ?: stream.resolution.takeUnless { StreamTools.quality(it) >= 2160 }.orEmpty()
-            callback(newExtractorLink(name, listOf("Zona", stream.translation, resolution, if (hls) "HLS" else "MP4").filter(String::isNotBlank).joinToString(" · "),
+            val translation = if (verified.variant?.isFourK == true) stream.translation else {
+                translationTags.replace(stream.translation) { match ->
+                    val tags = match.groupValues[1].split(',').map(String::trim)
+                    val relevant = tags.filterNot(uhdTag::matches)
+                    when {
+                        relevant.size == tags.size -> match.value
+                        relevant.isEmpty() -> ""
+                        else -> relevant.joinToString(", ", prefix = " [", postfix = "]")
+                    }
+                }
+            }
+            callback(newExtractorLink(name, listOf("Zona", translation, resolution, if (hls) "HLS" else "MP4").filter(String::isNotBlank).joinToString(" · "),
                 stream.url, if (hls) ExtractorLinkType.M3U8 else ExtractorLinkType.VIDEO) {
                 referer = ref; quality = verified.quality; headers = this@ZonaProvider.headers
             })

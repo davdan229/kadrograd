@@ -10,6 +10,8 @@ import java.util.Locale
 internal object DownloadChoices {
     private data class Stream(val url: String, val kind: String, val width: Int, val height: Int)
     private data class Offer(val stream: Stream, val voices: Set<String>)
+    private val translationTags = Regex("""\s*\[([^\[\]]+)]""")
+    private val uhdTag = Regex("4k|uhd|2160p?")
 
     private fun offer(link: ExtractorLink): Offer? = runCatching {
         val text = link.extractorData?.takeIf { it.length <= 1_000_000 } ?: return@runCatching null
@@ -43,6 +45,24 @@ internal object DownloadChoices {
             else -> link.name
         }
         return BatchChoice(link.source, link.quality, label.trim().lowercase(Locale.ROOT))
+    }
+
+    fun matchesBatchChoice(link: ExtractorLink, selection: BatchChoice): Boolean {
+        val offered = batchChoice(link) ?: return false
+        if (offered == selection) return true
+        if (offered.source != selection.source || offered.quality != selection.quality ||
+            !offered.voice.startsWith("zona · ") || !selection.voice.startsWith("zona · ")) return false
+        // Existing queue entries may contain publication tags removed from the current display label.
+        val previousLabel = translationTags.replace(selection.voice) { match ->
+            val tags = match.groupValues[1].split(',').map(String::trim)
+            val relevant = tags.filterNot(uhdTag::matches)
+            when {
+                relevant.size == tags.size -> match.value
+                relevant.isEmpty() -> ""
+                else -> relevant.joinToString(", ", prefix = " [", postfix = "]")
+            }
+        }
+        return offered.voice == previousLabel
     }
 
     fun equivalentMirror(selected: ExtractorLink, candidate: ExtractorLink): Boolean {

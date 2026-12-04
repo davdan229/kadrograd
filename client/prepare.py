@@ -192,7 +192,7 @@ dependencies {
                             (link.type == ExtractorLinkType.M3U8 && getApiFromNameNull(item.ep.sourceApiName)?.getVideoInterceptor(link) != null)) &&
                             !DownloadChoices.equivalentMirror(link, item.links[index + 1]))) {""")
     text = replace_once(text, "            // Remove link loading notification", """            val candidates = downloadItem.batchChoice?.let { selection ->
-                currentLinks.filter { DownloadChoices.batchChoice(it) == selection }
+                currentLinks.filter { DownloadChoices.matchesBatchChoice(it, selection) }
             } ?: currentLinks.toList()
             // Remove link loading notification""")
     text = replace_once(text, "} else if (currentLinks.isEmpty()) {", "} else if (candidates.isEmpty()) {")

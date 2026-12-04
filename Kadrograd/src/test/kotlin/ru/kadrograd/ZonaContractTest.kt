@@ -183,9 +183,11 @@ class ZonaContractTest {
         var catalogStatus = 200
         reply = { req -> when (req.url.encodedPath) {
             "/api/movies/film" -> catalogStatus to """{"data":{"slug":"film","title":"Фильм","kp_id":412344}}"""
+            "/api/movies/preview" -> 200 to """{"data":{"slug":"preview","title":"Другой фильм","kp_id":54321}}"""
             else -> previous(req)
         } }
         val movie = provider.load("$base/movies/film") as MovieLoadResponse
+        provider.load("$base/movies/preview")
         catalogStatus = 403
         val links = mutableListOf<ExtractorLink>()
         assertTrue(provider.loadLinks(movie.dataUrl, false, {}, links::add))
@@ -199,6 +201,15 @@ class ZonaContractTest {
             assertTrue(expected.message.orEmpty().contains("403"))
         }
         assertEquals(2, requests.count { it.url.encodedPath == "/api/movies/film" })
+    }
+
+    @Test fun filePublicationTagsCannotAdvertiseUnverifiedUhd() = runBlocking {
+        setup(streamBody = """[{"url":"$base/720.mp4","resolution":"720p","translation":"Дубляж [Rus, 4K, SDR]"}]""")
+        val links = mutableListOf<ExtractorLink>()
+        assertTrue(provider.loadLinks(stored(), false, {}, links::add))
+        assertEquals(720, links.single().quality)
+        assertTrue(links.single().name.contains("Дубляж [Rus, SDR]"))
+        assertFalse(links.single().name.contains("4K"))
     }
     @Test fun directHlsChecksTheUhdVariantEvenWhenTheMasterListsHdFirst() = runBlocking {
         setup(streamBody = """[{"url":"$base/master.m3u8","resolution":"HD","translation":"Дубляж"}]""")

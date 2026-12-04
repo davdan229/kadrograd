@@ -3,6 +3,7 @@ package com.lagradost.cloudstream3
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
 import com.lagradost.cloudstream3.utils.newExtractorLink
 import com.lagradost.cloudstream3.utils.downloader.DownloadChoices
+import com.lagradost.cloudstream3.utils.downloader.DownloadObjects.BatchChoice
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
@@ -63,5 +64,15 @@ class DownloadChoicesTest {
         assertNotEquals(selected, DownloadChoices.batchChoice(link("lower", 720, "Студия А")))
         assertNotEquals(selected, DownloadChoices.batchChoice(link("other", 1080, "Студия Б")))
         assertNull(DownloadChoices.batchChoice(link("multiple", 1080, "Студия А", "Студия Б")))
+    }
+
+    @Test fun oldZonaQueueMatchesAfterUnverifiedResolutionTagIsRemoved() = runBlocking {
+        val source = "Кадроград · Zona"
+        val direct = newExtractorLink(source, "Zona · Дубляж [Rus, SDR] · 720×300 · MP4",
+            "https://cdn.example/movie.mp4", ExtractorLinkType.VIDEO) { quality = 300 }
+        val saved = BatchChoice(source, 300, "zona · дубляж [rus, 4k, sdr] · 720×300 · mp4")
+        assertTrue(DownloadChoices.matchesBatchChoice(direct, saved))
+        assertFalse(DownloadChoices.matchesBatchChoice(direct, saved.copy(quality = 2160)))
+        assertFalse(DownloadChoices.matchesBatchChoice(direct, saved.copy(voice = saved.voice.replace("дубляж", "другая студия"))))
     }
 }
