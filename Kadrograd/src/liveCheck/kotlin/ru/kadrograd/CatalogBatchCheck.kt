@@ -1,6 +1,7 @@
 package ru.kadrograd
 
 import com.lagradost.cloudstream3.AnimeLoadResponse
+import com.lagradost.cloudstream3.ErrorLoadingException
 import com.lagradost.cloudstream3.LoadResponse.Companion.getMalId
 import com.lagradost.cloudstream3.LoadResponse.Companion.readIdFromString
 import com.lagradost.cloudstream3.MainPageRequest
@@ -151,6 +152,7 @@ class CatalogBatchCheck {
                 for ((season, episode, data) in episodes.drop(episodeOffset).take(episodeCount)) {
                     val links = ConcurrentLinkedQueue<ExtractorLink>()
                     val subtitles = ConcurrentLinkedQueue<String>()
+                    var reason: String? = null
                     val result = try {
                         val reached = withTimeoutOrNull(45_000) {
                             provider.loadLinks(data, false, { subtitles.add(it.lang) }, links::add)
@@ -163,6 +165,7 @@ class CatalogBatchCheck {
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (failure: Exception) {
+                        reason = (failure as? ErrorLoadingException)?.message
                         failure.javaClass.simpleName
                     }
                     val observations = links.distinctBy { it.url }.map { link ->
@@ -183,12 +186,13 @@ class CatalogBatchCheck {
                             "voices" to context?.voices?.values?.distinct(), "verification" to verification)
                     }
                     report("stage" to "episode", "card" to cardId, "season" to season, "episode" to episode,
-                        "status" to result, "subtitles" to subtitles.distinct(), "links" to observations)
+                        "status" to result, "reason" to reason, "subtitles" to subtitles.distinct(), "links" to observations)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                report("stage" to "card", "card" to cardId, "row" to index, "status" to failure.javaClass.simpleName)
+                report("stage" to "card", "card" to cardId, "row" to index, "status" to failure.javaClass.simpleName,
+                    "reason" to (failure as? ErrorLoadingException)?.message)
             }
         }
     }
