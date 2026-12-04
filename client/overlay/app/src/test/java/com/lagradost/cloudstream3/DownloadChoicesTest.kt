@@ -11,6 +11,7 @@ class DownloadChoicesTest {
     private suspend fun link(label: String, resolution: Int, vararg voices: String, stream: String = "main") =
         newExtractorLink("Fixture", label, "https://cdn.example/$stream.mpd#$label", ExtractorLinkType.DASH) {
             quality = resolution
+            referer = "https://catalog.example/title"
             extractorData = org.json.JSONObject().put("kind", "zona-dash-v1").put("width", 1920).put("height", resolution)
                 .put("voices", org.json.JSONObject(voices.mapIndexed { index, name -> "$index" to name }.toMap())).toString()
         }
@@ -40,6 +41,19 @@ class DownloadChoicesTest {
         val alternate = link("alternate", 1080, "Студия А", "Студия Б", stream = "alternate")
         val alternateA = link("alternate-a", 1080, "Студия А", stream = "alternate")
         assertEquals(listOf(mainA, mainB, alternate, alternateA), DownloadChoices.select(listOf(mainA, mainB, alternate, alternateA)))
+    }
+
+    @Test fun mirrorFallbackPreservesTheSingleVoiceAndResolution() = runBlocking {
+        val selected = link("selected", 1080, "Студия А")
+        val backup = link("backup", 1080, "студия а", stream = "backup")
+        val ambiguous = link("ambiguous", 1080, "Студия А", "Студия Б", stream = "mixed")
+        val otherVoice = link("otherVoice", 1080, "Студия Б", stream = "other-voice")
+        val lower = link("lower", 720, "Студия А", stream = "lower")
+        val sameManifest = link("sameManifest", 1080, "Студия А")
+        assertEquals(listOf(selected, backup), DownloadChoices.mirrors(
+            selected, listOf(lower, otherVoice, ambiguous, sameManifest, backup)
+        ))
+        assertEquals(listOf(ambiguous), DownloadChoices.mirrors(ambiguous, listOf(selected, backup)))
     }
 
     @Test fun batchKeepsVoiceAndQualityAcrossEpisodeUrls() = runBlocking {

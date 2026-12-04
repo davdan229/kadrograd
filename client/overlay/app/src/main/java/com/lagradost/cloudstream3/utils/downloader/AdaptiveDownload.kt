@@ -427,9 +427,16 @@ object AdaptiveDownload {
         } catch (error: Exception) {
             logError(error)
             metadata.type = DownloadType.IsFailed
-            // Starting the entire export again discards the received movie. Transient segment
-            // failures are retried in place by PausableDataSource instead.
-            DownloadStatus(false, false, false)
+            // Same-stream retries already happened inside the data source. Only network failures
+            // are eligible for a separately verified link with the same voice and dimensions.
+            val unavailableSource = error is SocketTimeoutException ||
+                (error is ExportException && error.errorCode in setOf(
+                    ExportException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+                    ExportException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+                    ExportException.ERROR_CODE_IO_BAD_HTTP_STATUS,
+                    ExportException.ERROR_CODE_IO_INVALID_HTTP_CONTENT_TYPE,
+                ))
+            DownloadStatus(false, unavailableSource, false)
         } finally {
             val discardSegments = complete || metadata.type == DownloadType.IsStopped
             withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {

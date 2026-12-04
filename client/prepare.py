@@ -180,6 +180,17 @@ dependencies {
                 ExtractorLinkType.M3U8 -> {""")
     text = replace_once(text, "            val currentLinks = mutableSetOf<ExtractorLink>()",
         "            val currentLinks = java.util.concurrent.ConcurrentHashMap.newKeySet<ExtractorLink>()")
+    text = replace_once(text, "                        sortUrls(downloadQueueWrapper.downloadItem.links.toSet()),",
+        """                        downloadQueueWrapper.downloadItem.links.let { links ->
+                            val selected = links.first()
+                            if (links.size > 1 && links.drop(1).all { DownloadChoices.equivalentMirror(selected, it) }) links
+                            else sortUrls(links.toSet())
+                        },""")
+    text = replace_once(text, "                    } else if (!connectionResult.tryNext || index >= item.links.lastIndex) {",
+        """                    } else if (!connectionResult.tryNext || index >= item.links.lastIndex ||
+                        ((link.type == ExtractorLinkType.DASH ||
+                            (link.type == ExtractorLinkType.M3U8 && getApiFromNameNull(item.ep.sourceApiName)?.getVideoInterceptor(link) != null)) &&
+                            !DownloadChoices.equivalentMirror(link, item.links[index + 1]))) {""")
     text = replace_once(text, "            // Remove link loading notification", """            val candidates = downloadItem.batchChoice?.let { selection ->
                 currentLinks.filter { DownloadChoices.batchChoice(it) == selection }
             } ?: currentLinks.toList()
@@ -565,8 +576,13 @@ dependencies {
     }
 
     private var currentLoadLinkJob: Job? = null""")
-    changes[path] = replace_once(text, "                    txt(R.string.episode_action_download_mirror)\n                ) { (result, index) ->",
+    text = replace_once(text, "                    txt(R.string.episode_action_download_mirror)\n                ) { (result, index) ->",
         "                    txt(R.string.episode_action_download_mirror),\n                    forDownload = true\n                ) { (result, index) ->")
+    changes[path] = replace_once(text, "                            listOf(result.links[index]),\n                            result.subs,",
+        """                            com.lagradost.cloudstream3.utils.downloader.DownloadChoices.mirrors(
+                                result.links[index], result.links
+                            ),
+                            result.subs,""")
 
     path = BASE + "ui/home/HomeViewModel.kt"
     text = replace_once(changes[path], "                    val items = data.value.mapNotNull { it?.items }.flatten()",

@@ -1,6 +1,7 @@
 package com.lagradost.cloudstream3.utils.downloader
 
 import com.lagradost.cloudstream3.utils.ExtractorLink
+import com.lagradost.cloudstream3.utils.ExtractorLinkType
 import com.lagradost.cloudstream3.utils.downloader.DownloadObjects.BatchChoice
 import org.json.JSONObject
 import java.util.Locale
@@ -14,7 +15,12 @@ internal object DownloadChoices {
         val text = link.extractorData?.takeIf { it.length <= 1_000_000 } ?: return@runCatching null
         val context = JSONObject(text)
         val kind = context.optString("kind")
-        if (kind !in setOf("zona-dash-v1", "zona-hls-v1")) return@runCatching null
+        val expectedKind = when (link.type) {
+            ExtractorLinkType.DASH -> "zona-dash-v1"
+            ExtractorLinkType.M3U8 -> "zona-hls-v1"
+            else -> return@runCatching null
+        }
+        if (kind != expectedKind) return@runCatching null
         val width = context.optInt("width")
         val height = context.optInt("height")
         if (width <= 0 || height <= 0) return@runCatching null
@@ -37,6 +43,21 @@ internal object DownloadChoices {
             else -> link.name
         }
         return BatchChoice(link.source, link.quality, label.trim().lowercase(Locale.ROOT))
+    }
+
+    fun equivalentMirror(selected: ExtractorLink, candidate: ExtractorLink): Boolean {
+        if (selected.source != candidate.source || selected.referer.isBlank() ||
+            selected.referer != candidate.referer || selected.quality != candidate.quality) return false
+        val original = offer(selected) ?: return false
+        val backup = offer(candidate) ?: return false
+        return original.stream != backup.stream && original.voices.size == 1 && original.voices == backup.voices &&
+            original.stream.width == backup.stream.width && original.stream.height == backup.stream.height
+    }
+
+    // Both links come from the same episode's verified provider response.
+    fun mirrors(selected: ExtractorLink, links: List<ExtractorLink>): List<ExtractorLink> {
+        val backup = links.firstOrNull { equivalentMirror(selected, it) }
+        return listOfNotNull(selected, backup)
     }
 
     fun select(links: List<ExtractorLink>): List<ExtractorLink> {

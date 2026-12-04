@@ -586,6 +586,92 @@ class AdaptiveDownloadTest {
         }
     }
 
+    @Test fun chosenMirrorFallsBackToTheSameVoiceAndResolution() = runBlocking<Unit> {
+        FixtureServer().use { server ->
+            val preferences = PreferenceManager.getDefaultSharedPreferences(context)
+            val pathKey = context.getString(R.string.download_path_key)
+            val previousPath = preferences.getString(pathKey, null)
+            val directory = File(context.getExternalFilesDir(null), "mirror-ui-${System.nanoTime()}").apply { mkdirs() }
+            preferences.edit().putString(pathKey, directory.absolutePath).putInt("app_layout_key", 0).commit()
+            context.getSharedPreferences("rebuild_preference", 0).edit().putString("HAS_DONE_SETUP", "true").commit()
+            val card = "${server.origin}/title"
+            val provider = object : MainAPI() {
+                override var name = "Mirror download fixture"
+                override var mainUrl = server.origin
+                override val hasDownloadSupport = true
+                override val supportedTypes = setOf(TvType.Movie)
+                override suspend fun load(url: String): LoadResponse =
+                    newMovieLoadResponse("Mirror fixture", url, TvType.Movie, "mirror-fixture")
+                override fun getVideoInterceptor(extractorLink: com.lagradost.cloudstream3.utils.ExtractorLink) =
+                    selection(extractorLink.quality, if (extractorLink.name.startsWith("Studio B")) 4 else 3)
+                override suspend fun loadLinks(data: String, isCasting: Boolean, subtitleCallback: (SubtitleFile) -> Unit,
+                    callback: (com.lagradost.cloudstream3.utils.ExtractorLink) -> Unit): Boolean {
+                    for ((label, path, voice) in listOf(
+                        Triple("Studio B primary", "unavailable.mpd", "Studio B"),
+                        Triple("Studio A alternate", "wrong-voice.mpd", "Studio A"),
+                        Triple("Studio B backup", "manifest.mpd", "Studio B"),
+                    )) {
+                        callback(newExtractorLink(name, label, "${server.origin}/dash/$path", ExtractorLinkType.DASH) {
+                            quality = 1080
+                            referer = card
+                            extractorData = org.json.JSONObject()
+                                .put("kind", "zona-dash-v1").put("width", 1920).put("height", 1080)
+                                .put("voices", org.json.JSONObject().put("selected", voice)).toString()
+                        })
+                    }
+                    return true
+                }
+            }
+            val completed = ConcurrentLinkedQueue<Int>()
+            val listener: (Pair<Int, VideoDownloadManager.DownloadType>) -> Unit = { (id, state) ->
+                if (state == VideoDownloadManager.DownloadType.IsDone) completed.add(id)
+            }
+            VideoDownloadManager.downloadStatusEvent += listener
+            try {
+                ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                    withTimeout(30_000) {
+                        while (!PluginManager.loadedOnlinePlugins || !PluginManager.loadedLocalPlugins) delay(100)
+                    }
+                    APIHolder.allProviders.add(provider)
+                    APIHolder.addPluginMapping(provider)
+                    scenario.onActivity { it.loadResult(card, provider.name, "Mirror fixture") }
+                    withTimeout(20_000) {
+                        while (true) {
+                            var ready = false
+                            scenario.onActivity {
+                                ready = it.findViewById<View>(R.id.download_movie_button)
+                                    ?.let { view -> view.isShown && view.isEnabled } == true &&
+                                    it.findViewById<TextView>(R.id.result_title)?.text?.toString() == "Mirror fixture"
+                            }
+                            if (ready) break
+                            delay(100)
+                        }
+                    }
+                    onView(withId(R.id.download_movie_button)).perform(click())
+                    revealChoice("Studio B primary")
+                    onView(allOf(withText(containsString("Studio B primary")), isCompletelyDisplayed()))
+                        .inRoot(isDialog()).perform(click())
+                    withTimeout(60_000) { while (completed.isEmpty()) delay(100) }
+                    val files = directory.walkTopDown().filter(File::isFile).toList()
+                    assertTracks(files.single(), 1920, 1080)
+                    val requests = server.requests.toList()
+                    val primary = requests.indexOf("/dash/unavailable.mpd")
+                    val backup = requests.indexOf("/dash/manifest.mpd")
+                    assertTrue(primary >= 0 && backup > primary)
+                    assertTrue(requests.any { it.endsWith("/init-4.webm") })
+                    assertFalse(requests.any { it.endsWith("/init-3.webm") || it.contains("wrong-voice.mpd") })
+                }
+            } finally {
+                VideoDownloadManager.downloadStatusEvent -= listener
+                completed.distinct().forEach { CloudStreamApp.removeKey(VideoDownloadManager.KEY_DOWNLOAD_INFO, it.toString()) }
+                APIHolder.allProviders.remove(provider)
+                APIHolder.removePluginMapping(provider)
+                preferences.edit().apply { if (previousPath == null) remove(pathKey) else putString(pathKey, previousPath) }.commit()
+                directory.deleteRecursively()
+            }
+        }
+    }
+
     @Test fun dashPreservesSdFullHdAndUhdAndSelectedOpusVoice() = runBlocking {
         FixtureServer().use { server ->
             for ((width, height) in listOf(854 to 480, 1280 to 720, 1920 to 1080, 2560 to 1440, 3840 to 2160)) {
