@@ -205,6 +205,11 @@ dependencies {
             // Remove link loading notification""")
     text = replace_once(text, "} else if (currentLinks.isEmpty()) {", "} else if (candidates.isEmpty()) {")
     text = replace_once(text, "val sortedLinks = currentLinks.sortedBy", "val sortedLinks = candidates.sortedBy")
+    text = replace_once(text, """            downloadEpisodeWithLinks(
+                sortedLinks,
+                sortSubs(currentSubs),""", """            downloadEpisodeWithLinks(
+                if (downloadItem.batchChoice != null) DownloadChoices.batchMirrors(sortedLinks) else sortedLinks,
+                sortSubs(currentSubs),""")
     text = replace_once(text, """    /** The download only downloaded partial */
     private val DOWNLOAD_PARTIAL_SUCCESS =
         DownloadStatus(retrySame = true, tryNext = false, success = true)""",
@@ -339,13 +344,9 @@ dependencies {
         "            if (isHLS || totalBytes == null || internalType == DownloadType.IsDone) {")
     text = replace_once(text, """    private suspend fun downloadSingleEpisode(""", """    internal suspend fun downloadSingleEpisode(""")
     text = replace_once(text, """                    getDownloadResumePackage(context, info.ep.id)?.let { dpkg ->
-                        downloadFromResume(dpkg)""", """                    getDownloadResumePackage(context, info.ep.id)?.takeIf { previous ->
-                        // Resume only the exact stream and voice the user selected this time.
-                        val saved = previous.item.links.getOrNull(previous.linkIndex ?: 0)
-                        val selected = info.links.firstOrNull()
-                        saved != null && selected != null && saved.type == selected.type &&
-                            saved.url == selected.url && saved.extractorData == selected.extractorData &&
-                            saved.headers == selected.headers && saved.referer == selected.referer
+                        downloadFromResume(dpkg)""", """                    getDownloadResumePackage(context, info.ep.id)?.let { previous ->
+                        val resume = DownloadChoices.resumeIndex(previous.item.links, previous.linkIndex ?: 0, info.links)
+                        resume?.let { DownloadResumePackage(info, it) }
                     }?.let { dpkg ->
                         downloadFromResume(dpkg)""")
     changes[path] = text

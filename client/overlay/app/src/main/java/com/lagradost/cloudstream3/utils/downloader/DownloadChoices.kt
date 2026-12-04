@@ -74,8 +74,24 @@ internal object DownloadChoices {
 
     // Both links come from the same episode's verified provider response.
     fun mirrors(selected: ExtractorLink, links: List<ExtractorLink>): List<ExtractorLink> {
-        val backup = links.firstOrNull { equivalentMirror(selected, it) }
-        return listOfNotNull(selected, backup)
+        val backups = links.filter { equivalentMirror(selected, it) }.distinctBy { offer(it)?.stream }
+        return listOf(selected) + backups
+    }
+
+    fun batchMirrors(links: List<ExtractorLink>): List<ExtractorLink> {
+        val selected = links.firstOrNull() ?: return links
+        return if (offer(selected) != null) mirrors(selected, links) else links
+    }
+
+    fun resumeIndex(previous: List<ExtractorLink>, index: Int, available: List<ExtractorLink>): Int? {
+        val original = previous.firstOrNull() ?: return null
+        val selected = available.firstOrNull() ?: return null
+        val saved = previous.getOrNull(index) ?: return null
+        fun ExtractorLink.sameStream(other: ExtractorLink) = source == other.source && type == other.type &&
+            quality == other.quality && url == other.url && extractorData == other.extractorData &&
+            headers == other.headers && referer == other.referer
+        if (!original.sameStream(selected)) return null
+        return available.indexOfFirst { saved.sameStream(it) }.takeIf { it >= 0 }
     }
 
     fun select(links: List<ExtractorLink>): List<ExtractorLink> {

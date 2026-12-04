@@ -4,17 +4,20 @@ import androidx.media3.common.Format;
 import androidx.media3.common.MimeTypes;
 import androidx.media3.common.util.UnstableApi;
 import java.util.function.Consumer;
+import java.util.function.LongConsumer;
 
 /** Lets the download muxer preserve WebM display dimensions without decoding video frames. */
 @UnstableApi
 public final class CompressedWebmAssetLoader {
     private CompressedWebmAssetLoader() {}
 
-    public static AssetLoader.Factory wrap(AssetLoader.Factory upstream, Consumer<Format> videoFormat) {
+    public static AssetLoader.Factory wrap(
+            AssetLoader.Factory upstream, Consumer<Format> videoFormat, LongConsumer sourceDuration) {
         return (item, looper, listener, settings) -> upstream.createAssetLoader(
                 item, looper, new AssetLoader.Listener() {
                     @Override
                     public void onDurationUs(long durationUs) {
+                        sourceDuration.accept(durationUs);
                         listener.onDurationUs(durationUs);
                     }
 

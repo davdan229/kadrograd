@@ -51,9 +51,11 @@ class DownloadChoicesTest {
         val otherVoice = link("otherVoice", 1080, "Студия Б", stream = "other-voice")
         val lower = link("lower", 720, "Студия А", stream = "lower")
         val sameManifest = link("sameManifest", 1080, "Студия А")
-        assertEquals(listOf(selected, backup), DownloadChoices.mirrors(
-            selected, listOf(lower, otherVoice, ambiguous, sameManifest, backup)
-        ))
+        val secondBackup = link("second", 1080, "Студия А", stream = "second")
+        val duplicateBackup = link("duplicate", 1080, "Студия А", stream = "backup")
+        val offers = listOf(selected, lower, otherVoice, ambiguous, sameManifest, backup, secondBackup, duplicateBackup)
+        assertEquals(listOf(selected, backup, secondBackup), DownloadChoices.mirrors(selected, offers))
+        assertEquals(listOf(selected, backup, secondBackup), DownloadChoices.batchMirrors(offers))
         assertEquals(listOf(ambiguous), DownloadChoices.mirrors(ambiguous, listOf(selected, backup)))
     }
 
@@ -64,6 +66,17 @@ class DownloadChoicesTest {
         assertNotEquals(selected, DownloadChoices.batchChoice(link("lower", 720, "Студия А")))
         assertNotEquals(selected, DownloadChoices.batchChoice(link("other", 1080, "Студия Б")))
         assertNull(DownloadChoices.batchChoice(link("multiple", 1080, "Студия А", "Студия Б")))
+    }
+
+    @Test fun restartedDownloadResumesTheExactBackupAfterMirrorOrderChanges() = runBlocking {
+        val selected = link("selected", 1080, "Студия А")
+        val backup = link("backup", 1080, "Студия А", stream = "backup")
+        val newMirror = link("new", 1080, "Студия А", stream = "new")
+        val differentVoice = link("backup", 1080, "Студия Б", stream = "backup")
+        val previous = listOf(selected, backup)
+        assertEquals(2, DownloadChoices.resumeIndex(previous, 1, listOf(selected, newMirror, backup)))
+        assertNull(DownloadChoices.resumeIndex(previous, 1, listOf(selected, differentVoice)))
+        assertNull(DownloadChoices.resumeIndex(previous, 1, listOf(newMirror, backup)))
     }
 
     @Test fun oldZonaQueueMatchesAfterUnverifiedResolutionTagIsRemoved() = runBlocking {

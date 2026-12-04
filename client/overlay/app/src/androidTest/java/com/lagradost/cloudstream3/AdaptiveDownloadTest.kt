@@ -370,11 +370,14 @@ class AdaptiveDownloadTest {
         override fun close() { server.close(); executor.shutdownNow(); worker.join(1000) }
     }
 
-    private fun selection(height: Int, voice: Int) = Interceptor { chain ->
+    private fun selection(height: Int, voice: Int, dashDuration: String? = null) = Interceptor { chain ->
         val response = chain.proceed(chain.request().newBuilder().header("X-Fixture-Auth", "selected").build())
         when {
             chain.request().url.encodedPath.endsWith(".mpd") && response.isSuccessful -> {
-                val xml = response.body.string()
+                val xml = response.body.string().let { manifest ->
+                    if (dashDuration == null) manifest else manifest.replace(
+                        Regex("""mediaPresentationDuration="[^"]+""""), "mediaPresentationDuration=\"$dashDuration\"")
+                }
                 val filtered = Regex("<Representation\\b[\\s\\S]*?</Representation>").replace(xml) { match ->
                     val value = match.value
                     val id = Regex("""\bid="(\d+)"""").find(value)?.groupValues?.get(1)?.toInt()
@@ -613,6 +616,7 @@ class AdaptiveDownloadTest {
                     for ((label, path, voice) in listOf(
                         Triple("Studio B primary", "unavailable.mpd", "Studio B"),
                         Triple("Studio A alternate", "wrong-voice.mpd", "Studio A"),
+                        Triple("Studio B second mirror", "unavailable-second.mpd", "Studio B"),
                         Triple("Studio B backup", "manifest.mpd", "Studio B"),
                     )) {
                         callback(newExtractorLink(name, label, "${server.origin}/dash/$path", ExtractorLinkType.DASH) {
@@ -660,8 +664,9 @@ class AdaptiveDownloadTest {
                     assertTracks(files.single(), 1920, 1080)
                     val requests = server.requests.toList()
                     val primary = requests.indexOf("/dash/unavailable.mpd")
+                    val second = requests.indexOf("/dash/unavailable-second.mpd")
                     val backup = requests.indexOf("/dash/manifest.mpd")
-                    assertTrue(primary >= 0 && backup > primary)
+                    assertTrue(primary >= 0 && second > primary && backup > second)
                     assertTrue(requests.any { it.endsWith("/init-4.webm") })
                     assertFalse(requests.any { it.endsWith("/init-3.webm") || it.contains("wrong-voice.mpd") })
                 }
@@ -912,6 +917,21 @@ class AdaptiveDownloadTest {
                 assertTrue("HLS did not survive a sustained outage", resumed.size >= 5)
                 assertEquals(1, resumed.distinct().size)
                 assertEquals(1, server.requests.count { it.endsWith("/master.m3u8") })
+            } finally { output.delete() }
+        }
+    }
+
+    @Test fun adaptiveExportRejectsAStreamThatEndsBeforeItsTimeline() = runBlocking<Unit> {
+        FixtureServer().use { server ->
+            val output = File.createTempFile("adaptive-short-", ".webm", context.cacheDir)
+            try {
+                val link = newExtractorLink("Fixture", "Studio B", "${server.origin}/dash/manifest.mpd", ExtractorLinkType.DASH) {
+                    quality = 1080
+                }
+                val result = runCatching {
+                    withTimeout(60_000) { AdaptiveDownload.exportToFile(context, link, output, selection(1080, 4, "PT20S")) }
+                }
+                assertTrue("Expected an incomplete transfer, got $result", result.exceptionOrNull() is AdaptiveDownload.IncompleteTransfer)
             } finally { output.delete() }
         }
     }

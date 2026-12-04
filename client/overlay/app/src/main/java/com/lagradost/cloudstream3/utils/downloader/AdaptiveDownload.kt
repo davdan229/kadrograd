@@ -54,9 +54,13 @@ import kotlin.coroutines.coroutineContext
 
 /** Copies clear adaptive streams, preserving compressed audio and video samples. */
 object AdaptiveDownload {
+    private const val END_TIMESTAMP_TOLERANCE_MS = 2_000L
     private val activeFiles = ConcurrentHashMap<Int, DownloadObjects.DownloadedFileInfoResult>()
     private data class Progress(val percentage: Int, val estimate: Long)
     private val activeProgress = ConcurrentHashMap<Int, Progress>()
+
+    internal class IncompleteTransfer(sourceMs: Long, savedMs: Long) :
+        IOException("The downloaded media ends at $savedMs ms out of $sourceMs ms")
 
     internal fun progressPercentage(id: Int?): Int? = id?.let { activeProgress[it]?.percentage }
     internal fun progressText(context: Context, id: Int?, downloadedBytes: Long): String? {
@@ -260,9 +264,11 @@ object AdaptiveDownload {
         }
         val mediaSource = DefaultMediaSourceFactory(dataSource)
         val sourceVideo = java.util.concurrent.atomic.AtomicReference<Format>()
+        val sourceDuration = AtomicLong(C.TIME_UNSET)
         val loader = CompressedWebmAssetLoader.wrap(
             ExoPlayerAssetLoader.Factory(context, DefaultDecoderFactory.Builder(context).build(), Clock.DEFAULT, mediaSource),
             sourceVideo::set,
+            sourceDuration::set,
         )
         val finished = CompletableDeferred<Unit>()
         val transformer = Transformer.Builder(context)
@@ -274,8 +280,12 @@ object AdaptiveDownload {
             .setMaxDelayBetweenMuxerSamplesMs(C.TIME_UNSET)
             .addListener(object : Transformer.Listener {
                 override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                    val expectedMs = sourceDuration.get().takeIf { it > 0 }?.div(1_000)
+                    val savedMs = exportResult.approximateDurationMs
                     if (exportResult.videoFrameCount <= 0 || exportResult.audioMimeType == null) {
                         finished.completeExceptionally(IOException("Downloaded stream has no video or audio"))
+                    } else if (expectedMs != null && savedMs >= 0 && expectedMs - savedMs > END_TIMESTAMP_TOLERANCE_MS) {
+                        finished.completeExceptionally(IncompleteTransfer(expectedMs, savedMs))
                     } else finished.complete(Unit)
                 }
                 override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
@@ -349,6 +359,7 @@ object AdaptiveDownload {
         val temporaryUri = Uri.fromFile(output)
         var destination: DownloadObjects.StreamData? = null
         var complete = false
+        var incomplete = false
         var segmentCache: AdaptiveTransferCache? = null
         var extension = "mp4"
         try {
@@ -432,9 +443,10 @@ object AdaptiveDownload {
         } catch (error: Exception) {
             logError(error)
             metadata.type = DownloadType.IsFailed
+            incomplete = error is IncompleteTransfer
             // Same-stream retries already happened inside the data source. Only network failures
             // are eligible for a separately verified link with the same voice and dimensions.
-            val unavailableSource = error is SocketTimeoutException ||
+            val unavailableSource = incomplete || error is SocketTimeoutException ||
                 (error is ExportException && error.errorCode in setOf(
                     ExportException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
                     ExportException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
@@ -443,7 +455,7 @@ object AdaptiveDownload {
                 ))
             DownloadStatus(false, unavailableSource, false)
         } finally {
-            val discardSegments = complete || metadata.type == DownloadType.IsStopped
+            val discardSegments = complete || incomplete || metadata.type == DownloadType.IsStopped
             withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
                 try {
                     try {
