@@ -14,6 +14,7 @@ import java.util.concurrent.TimeUnit
 internal object BlenderUhd {
     private const val origin = "https://upload.wikimedia.org/wikipedia/commons"
     private const val prefixSize = 65_536
+    private const val maxTailSize = 1_048_576L
     private val byteRange = Regex("""bytes=(\d+)-(\d*)""")
     private val widths = mapOf(1440 to 2560, 1080 to 1920, 720 to 1280, 480 to 854, 360 to 640, 240 to 426)
     private val verified = ConcurrentHashMap<String, Pair<Long, Video>>()
@@ -68,9 +69,17 @@ internal object BlenderUhd {
             return@Interceptor response
         }
         response.close()
-        val retry = chain.proceed(range.newBuilder().cacheControl(CacheControl.FORCE_NETWORK).build())
+        val retryRequest = range.newBuilder().cacheControl(CacheControl.FORCE_NETWORK)
+        if (start > 0L && end == size - 1 && length <= maxTailSize) {
+            // Some caches return the whole object for the WebM cue index request.
+            retryRequest.header("Range", "bytes=-$length")
+            if (request.url.host == "upload.wikimedia.org") {
+                retryRequest.url(request.url.newBuilder().setQueryParameter("download", "1").build())
+            }
+        }
+        val retry = chain.proceed(retryRequest.build())
         if (retry.matches() || (!retry.isSuccessful && retry.code != 416)) {
-            return@Interceptor retry
+            return@Interceptor retry.newBuilder().request(range).build()
         }
         val received = retry.header("Content-Range") ?: "HTTP ${retry.code}"
         retry.close()
