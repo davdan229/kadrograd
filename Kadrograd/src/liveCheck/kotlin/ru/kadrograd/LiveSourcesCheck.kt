@@ -10,6 +10,16 @@ import java.util.concurrent.TimeUnit
 
 /** Opt-in real HTTP checks: -PliveSources --tests '*LiveSourcesCheck'. No Android UI. */
 class LiveSourcesCheck {
+    @Test fun blenderFoundationUhdMp4HasTheFullFilmAndASeekableTail() = runBlocking {
+        val film = BlenderUhd.films.single { it.mp4 != null }
+        val video = checkNotNull(BlenderUhd.officialMp4(film))
+        assertEquals("MP4", video.container)
+        assertEquals(ZonaTracks.Variant(3840, 2160), video.variant)
+        assertEquals(2160, video.quality)
+        assertTrue(video.size > 100_000_000L)
+        assertNotNull(BlenderUhd.videoInterceptor(video.url))
+    }
+
     @Test fun zonaReportedCardsAndTypoSearchRemainLoadable() = runBlocking {
         val api = ZonaProvider("https://w1.zona.im")
         for (query in listOf("Спецы", "Невский", "Ганибал")) {

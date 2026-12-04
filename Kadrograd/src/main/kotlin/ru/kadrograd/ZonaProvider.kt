@@ -476,7 +476,7 @@ class ZonaProvider(baseUrl: String) : QualityProvider() {
             error("доступных видеоссылок для этой серии или фильма нет в текущей сети")
         }
         readyOpen.forEach { video ->
-            callback(newExtractorLink(name, "Blender Foundation · Оригинал · ${video.variant.dimensions} · WebM",
+            callback(newExtractorLink(name, "Blender Foundation · Оригинал · ${video.variant.dimensions} · ${video.container}",
                 video.url, ExtractorLinkType.VIDEO) {
                 quality = video.quality
                 headers = BlenderUhd.headers

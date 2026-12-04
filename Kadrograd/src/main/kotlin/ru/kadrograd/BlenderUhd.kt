@@ -23,15 +23,18 @@ internal object BlenderUhd {
     private val verified = ConcurrentHashMap<String, Pair<Long, Video>>()
     val headers = mapOf("User-Agent" to "Kadrograd/1.1 (https://github.com/davdan229/kadrograd)")
 
-    data class Film(val slug: String, val kpId: Int, val path: String, val seconds: Int)
-    data class Video(val url: String, val variant: ZonaTracks.Variant, val quality: Int, val size: Long)
+    data class Film(val slug: String, val kpId: Int, val path: String, val seconds: Int, val mp4: String? = null)
+    data class Video(val url: String, val variant: ZonaTracks.Variant, val quality: Int, val size: Long) {
+        val container get() = if (url.endsWith(".mp4")) "MP4" else "WebM"
+    }
     val films = listOf(
-        Film("bolshoi-bak", 420145, "c/c0/Big_Buck_Bunny_4K.webm", 635),
+        Film("bolshoi-bak", 420145, "c/c0/Big_Buck_Bunny_4K.webm", 635,
+            "https://distribution.bbb3d.renderfarming.net/video/mp4/bbb_sunflower_2160p_30fps_normal.mp4"),
         Film("sintel", 566766, "f/f1/Sintel_movie_4K.webm", 888),
         Film("slezy-stali", 694072, "1/10/Tears_of_Steel_in_4k_-_Official_Blender_Foundation_release.webm", 734),
     )
 
-    suspend fun uhd(film: Film): Video? = verify("$origin/${film.path}", 2160, film.seconds)
+    suspend fun uhd(film: Film): Video? = officialMp4(film) ?: verify("$origin/${film.path}", 2160, film.seconds)
 
     fun videoInterceptor(url: String): Interceptor? =
         verified[url]?.second?.let { rangeInterceptor(it.url, it.size) }
@@ -109,14 +112,15 @@ internal object BlenderUhd {
             received = window.header("Content-Range") ?: "HTTP ${window.code}"
             window.close()
         }
-        throw IOException("Unexpected WebM byte range: requested $expected, received $received")
+        throw IOException("Unexpected media byte range: requested $expected, received $received")
     }
 
     suspend fun choices(film: Film): List<Video> = coroutineScope {
         val file = film.path.substringAfterLast('/')
         suspend fun transcode(quality: Int) =
             verify("$origin/transcoded/${film.path}/$file.${quality}p.vp9.webm", quality, film.seconds)
-        val primary = listOf(async { uhd(film) }, async { transcode(1080) }, async { transcode(720) })
+        val primary = listOf(async { officialMp4(film) }, async { verify("$origin/${film.path}", 2160, film.seconds) },
+            async { transcode(1080) }, async { transcode(720) })
             .awaitAll()
         val smaller = listOf(1440, 480, 360, 240).chunked(2).flatMap { batch ->
             batch.map { quality -> async { transcode(quality) } }.awaitAll()
@@ -124,10 +128,32 @@ internal object BlenderUhd {
         (primary + smaller).filterNotNull().sortedByDescending { it.quality }
     }
 
+    private fun recent(url: String): Video? = verified[url]?.takeIf { (seen, _) ->
+        System.nanoTime() - seen in 0..TimeUnit.MINUTES.toNanos(5)
+    }?.second
+
+    internal suspend fun officialMp4(film: Film): Video? {
+        val url = film.mp4 ?: return null
+        recent(url)?.let { return it }
+        val file = SourceHttp.probeMp4(url, "https://bbb3d.renderfarming.net/", headers,
+            windowSize = 256 * 1024, timeoutSeconds = 7) ?: return null
+        val variant = file.variant?.takeIf { it.isFourK } ?: return null
+        val duration = file.durationSeconds ?: return null
+        val size = file.totalBytes?.takeIf { it > 256 * 1024 } ?: return null
+        if (!file.hasAudio || duration !in film.seconds - 5.0..film.seconds + 5.0) return null
+        val tail = size - 4096
+        val seekable = try {
+            SourceHttp.readEndpoint(url, headers + ("Range" to "bytes=$tail-${size - 1}"), 5) { response ->
+                response.code == 206 && response.header("Content-Range") == "bytes $tail-${size - 1}/$size" &&
+                    response.body.source().request(4096)
+            }
+        } catch (_: IOException) { false }
+        if (!seekable) return null
+        return Video(url, variant, 2160, size).also { verified[url] = System.nanoTime() to it }
+    }
+
     private suspend fun verify(url: String, quality: Int, duration: Int): Video? {
-        verified[url]?.let { (seen, video) ->
-            if (System.nanoTime() - seen in 0..TimeUnit.MINUTES.toNanos(5)) return video
-        }
+        recent(url)?.let { return it }
         return try {
             SourceHttp.readEndpoint(url, headers + ("Range" to "bytes=0-${prefixSize - 1}"), 4) { response ->
                 val bytes = response.body.source()

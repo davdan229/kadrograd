@@ -162,13 +162,14 @@ internal object SourceHttp {
     } catch (cancelled: CancellationException) { throw cancelled }
       catch (_: Exception) { false }
 
-    data class CheckedMp4(val variant: ZonaTracks.Variant?)
+    data class CheckedMp4(val variant: ZonaTracks.Variant?, val durationSeconds: Double?, val hasAudio: Boolean,
+        val totalBytes: Long?)
 
-    suspend fun probeMp4(url: String, referer: String, headers: Map<String, String>): CheckedMp4? {
-        val windowSize = 128 * 1024
+    suspend fun probeMp4(url: String, referer: String, headers: Map<String, String>, windowSize: Int = 128 * 1024,
+        timeoutSeconds: Long = 3): CheckedMp4? {
         suspend fun window(start: Long) = readEndpoint(url, headers + mapOf(
             "Referer" to referer, "Range" to "bytes=$start-${start + windowSize - 1}"
-        ), timeoutSeconds = 3) { response ->
+        ), timeoutSeconds = timeoutSeconds) { response ->
             val range = response.header("Content-Range")
             if (start != 0L && (response.code != 206 || range?.startsWith("bytes $start-") != true)) {
                 throw IOException("Unexpected media byte range")
@@ -183,12 +184,12 @@ internal object SourceHttp {
             if (head.size < 12 || String(head, 4, 4, Charsets.US_ASCII) != "ftyp") return null
             val result = Mp4Dimensions.inspect(head)
             val next = result.nextBox?.takeIf { total != null && it in 1L until total }
-            val variant = result.variant ?: next?.let {
-                try { Mp4Dimensions.inspect(window(it).first).variant }
+            val verified = if (result.variant != null || next == null) result else {
+                try { Mp4Dimensions.inspect(window(next).first) }
                 catch (cancelled: CancellationException) { throw cancelled }
-                catch (_: Exception) { null }
+                catch (_: Exception) { result }
             }
-            CheckedMp4(variant)
+            CheckedMp4(verified.variant, verified.durationSeconds, verified.hasAudio, total)
         } catch (cancelled: CancellationException) { throw cancelled }
           catch (_: Exception) { null }
     }

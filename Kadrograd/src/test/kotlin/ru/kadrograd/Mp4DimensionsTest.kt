@@ -1,7 +1,9 @@
 package ru.kadrograd
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.nio.ByteBuffer
 
@@ -23,6 +25,19 @@ class Mp4DimensionsTest {
 
         val tail = Mp4Dimensions.inspect(atom("moov", track("vide", 1280, 720)))
         assertEquals(ZonaTracks.Variant(1280, 720), tail.variant)
+    }
+
+    @Test fun readsBothMovieHeaderVersionsAndRecognizesTheAudioTrack() {
+        val short = atom("mvhd", ByteBuffer.allocate(20).putInt(12, 1_000).putInt(16, 634_533).array())
+        val long = atom("mvhd", ByteBuffer.allocate(32).put(0, 1.toByte()).putInt(20, 1_000)
+            .putLong(24, 6_345_330_000L).array())
+        val tracks = track("vide", 3840, 2160) + track("soun", 0, 0)
+        val standard = Mp4Dimensions.inspect(atom("moov", short + tracks))
+        val large = Mp4Dimensions.inspect(atom("moov", long + tracks))
+        assertEquals(634.533, requireNotNull(standard.durationSeconds), 0.001)
+        assertEquals(6_345_330.0, requireNotNull(large.durationSeconds), 0.001)
+        assertTrue(standard.hasAudio)
+        assertFalse(Mp4Dimensions.inspect(atom("moov", short + track("vide", 3840, 2160))).hasAudio)
     }
 
 }
