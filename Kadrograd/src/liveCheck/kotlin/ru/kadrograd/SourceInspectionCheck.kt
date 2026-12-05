@@ -25,6 +25,7 @@ class SourceInspectionCheck {
             "zona" -> ZonaProvider("https://w1.zona.im")
             "filmix" -> FilmixProvider("https://filmix.gg")
             "kinovibe" -> VibeProvider("https://kinovibe.cc")
+            "ladybug" -> LadybugProvider()
             else -> error("Unknown source")
         }
         fun normalized(value: String) = value.lowercase(java.util.Locale.ROOT).replace('ё', 'е')

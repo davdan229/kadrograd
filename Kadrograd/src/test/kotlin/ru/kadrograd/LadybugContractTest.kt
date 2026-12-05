@@ -1,0 +1,60 @@
+package ru.kadrograd
+
+import com.lagradost.cloudstream3.SubtitleFile
+import com.lagradost.cloudstream3.TvSeriesLoadResponse
+import com.lagradost.cloudstream3.utils.ExtractorLink
+import com.lagradost.cloudstream3.utils.ExtractorLinkType
+import kotlinx.coroutines.runBlocking
+import mockwebserver3.Dispatcher
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
+import okio.Buffer
+import org.junit.Assert.*
+import org.junit.Test
+
+class LadybugContractTest {
+    @Test fun excludesTheUpcomingTrailerAndRetainsEachPublishedVoiceAndQuality() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val base = server.url("/").toString().trimEnd('/')
+            val episodes = listOf("/ep/s1/e1/" to "Начало", "/ep/s7/e1/" to "Повтор",
+                "/ep/s7/e2/" to "Скоро", "/ep/s7/e3/" to "S7E3_Название")
+            fun reply(text: String) = MockResponse.Builder().body(text).build()
+            fun mp4(width: Int, height: Int, length: Int) = MockResponse.Builder().code(206)
+                .body(Buffer().write(mp4WithVideoDimensions(width, height, length))).build()
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse = when (request.url.encodedPath) {
+                    "/ep/" -> reply(episodes.joinToString("") { (path, title) -> """<a href="$base$path"><h2>$title</h2></a>""" })
+                    "/php/get-playlists.php" -> when (request.url.queryParameter("ep")) {
+                        "701" -> reply("""[{"file":"{Первая студия}$base/1080.mp4;{Вторая студия}$base/720.mp4",
+                            "subtitle":"[Русские]$base/subs.vtt"},{"file":"{Первая студия}$base/master.m3u8","subtitle":null}]""")
+                        "702" -> reply("""[{"file":"{Дубляж}$base/trailer.mp4"}]""")
+                        else -> MockResponse(code = 404)
+                    }
+                    "/1080.mp4" -> mp4(1920, 1080, 1_325)
+                    "/720.mp4" -> mp4(1280, 720, 1_325)
+                    "/trailer.mp4" -> mp4(1920, 1080, 43)
+                    "/master.m3u8" -> reply("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=400000,RESOLUTION=854x480\nvariant.tar\n")
+                    "/variant.tar" -> reply("#EXTM3U\n#EXTINF:1325.0,\nsegment.tar\n#EXT-X-ENDLIST\n")
+                    "/segment.tar" -> reply("G".repeat(64))
+                    else -> MockResponse(code = 404)
+                }
+            }
+            val provider = LadybugProvider(base)
+            val search = provider.search("леди баг и супер кот 7 сезон")
+            assertEquals(1, search.size)
+            assertTrue(provider.search("Рик и Морти").isEmpty())
+            val show = provider.load(search.single().url) as TvSeriesLoadResponse
+            assertEquals(listOf(1 to 1, 7 to 1), show.episodes.map { it.season to it.episode })
+            val links = mutableListOf<ExtractorLink>()
+            val subtitles = mutableListOf<SubtitleFile>()
+            assertTrue(provider.loadLinks(show.episodes.last().data, false, subtitles::add, links::add))
+            assertEquals(listOf(1080, 720, 480), links.map { it.quality })
+            assertEquals(listOf(ExtractorLinkType.VIDEO, ExtractorLinkType.VIDEO, ExtractorLinkType.M3U8), links.map { it.type })
+            assertTrue(links.first().name.startsWith("Первая студия"))
+            assertTrue(links[1].name.startsWith("Вторая студия"))
+            assertEquals("Русские", subtitles.single().lang)
+        }
+    }
+}

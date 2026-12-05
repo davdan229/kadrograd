@@ -5,7 +5,7 @@ import java.nio.ByteBuffer
 /** Reads encoded dimensions from a bounded window of MP4 metadata. */
 internal object Mp4Dimensions {
     data class Window(val variant: ZonaTracks.Variant?, val nextBox: Long?,
-        val durationSeconds: Double? = null, val hasAudio: Boolean = false)
+        val durationSeconds: Double? = null, val hasAudio: Boolean = false, val metadataBytes: Long? = null)
     private data class Box(val type: String, val payload: Int, val end: Long)
     private val videoSampleEntries = setOf("avc1", "avc3", "hvc1", "hev1", "av01", "vp08", "vp09", "mp4v")
 
@@ -14,7 +14,7 @@ internal object Mp4Dimensions {
         var nextBox: Long? = null
         for (box in boxes(data, 0, Long.MAX_VALUE)) {
             if (box.type == "moov") return Window(videoDimensions(data, box), null, duration(data, box),
-                boxes(data, box.payload, box.end).any { it.type == "trak" && trackType(data, it) == "soun" })
+                boxes(data, box.payload, box.end).any { it.type == "trak" && trackType(data, it) == "soun" }, box.end)
             nextBox = box.end
         }
         return Window(null, nextBox)

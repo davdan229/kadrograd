@@ -17,12 +17,13 @@ internal object DownloadChoices {
         val text = link.extractorData?.takeIf { it.length <= 1_000_000 } ?: return@runCatching null
         val context = JSONObject(text)
         val kind = context.optString("kind")
-        val expectedKind = when (link.type) {
-            ExtractorLinkType.DASH -> "zona-dash-v1"
-            ExtractorLinkType.M3U8 -> "zona-hls-v1"
-            else -> return@runCatching null
+        val supported = when (kind) {
+            "zona-dash-v1" -> link.type == ExtractorLinkType.DASH
+            "zona-hls-v1" -> link.type == ExtractorLinkType.M3U8
+            "ladybug-rendition-v1" -> link.type == ExtractorLinkType.VIDEO || link.type == ExtractorLinkType.M3U8
+            else -> false
         }
-        if (kind != expectedKind) return@runCatching null
+        if (!supported) return@runCatching null
         val width = context.optInt("width")
         val height = context.optInt("height")
         if (width <= 0 || height <= 0) return@runCatching null

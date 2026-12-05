@@ -166,26 +166,33 @@ internal object SourceHttp {
         val totalBytes: Long?)
 
     suspend fun probeMp4(url: String, referer: String, headers: Map<String, String>, windowSize: Int = 128 * 1024,
-        timeoutSeconds: Long = 3): CheckedMp4? {
-        suspend fun window(start: Long) = readEndpoint(url, headers + mapOf(
-            "Referer" to referer, "Range" to "bytes=$start-${start + windowSize - 1}"
+        timeoutSeconds: Long = 3, metadataLimit: Int = windowSize): CheckedMp4? {
+        suspend fun window(start: Long, length: Int = windowSize) = readEndpoint(url, headers + mapOf(
+            "Referer" to referer, "Range" to "bytes=$start-${start + length - 1}"
         ), timeoutSeconds = timeoutSeconds) { response ->
             val range = response.header("Content-Range")
             if (start != 0L && (response.code != 206 || range?.startsWith("bytes $start-") != true)) {
                 throw IOException("Unexpected media byte range")
             }
             val source = response.body.source()
-            source.request(windowSize.toLong())
-            val bytes = source.readByteArray(minOf(windowSize.toLong(), source.buffer.size))
+            source.request(length.toLong())
+            val bytes = source.readByteArray(minOf(length.toLong(), source.buffer.size))
             bytes to range?.substringAfterLast('/')?.toLongOrNull()
+        }
+        suspend fun inspect(bytes: ByteArray, offset: Long): Mp4Dimensions.Window {
+            val result = Mp4Dimensions.inspect(bytes)
+            val needed = result.metadataBytes?.takeIf { it in (bytes.size.toLong() + 1)..metadataLimit.toLong() }
+            return if (needed == null || (result.hasAudio && result.variant != null && result.durationSeconds != null)) result else {
+                Mp4Dimensions.inspect(window(offset, needed.toInt()).first)
+            }
         }
         return try {
             val (head, total) = window(0)
             if (head.size < 12 || String(head, 4, 4, Charsets.US_ASCII) != "ftyp") return null
-            val result = Mp4Dimensions.inspect(head)
+            val result = inspect(head, 0)
             val next = result.nextBox?.takeIf { total != null && it in 1L until total }
             val verified = if (result.variant != null || next == null) result else {
-                try { Mp4Dimensions.inspect(window(next).first) }
+                try { inspect(window(next).first, next) }
                 catch (cancelled: CancellationException) { throw cancelled }
                 catch (_: Exception) { result }
             }

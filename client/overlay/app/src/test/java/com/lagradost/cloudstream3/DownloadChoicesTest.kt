@@ -79,6 +79,23 @@ class DownloadChoicesTest {
         assertNull(DownloadChoices.resumeIndex(previous, 1, listOf(newMirror, backup)))
     }
 
+    @Test fun namedCartoonTracksKeepTheSameSelectionAcrossMp4AndHls() = runBlocking {
+        suspend fun offer(type: ExtractorLinkType, voice: String) = newExtractorLink(
+            "Кадроград · Леди Баг", "$voice · 1920×1080", "https://cdn.example/$type/$voice", type,
+        ) {
+            quality = 1080
+            referer = "https://ledybag.website/ep/s7/e1/"
+            extractorData = org.json.JSONObject().put("kind", "ladybug-rendition-v1")
+                .put("width", 1920).put("height", 1080)
+                .put("voices", org.json.JSONObject().put("0", voice)).toString()
+        }
+        val mp4 = offer(ExtractorLinkType.VIDEO, "Юпикс")
+        val hls = offer(ExtractorLinkType.M3U8, "Юпикс")
+        val original = offer(ExtractorLinkType.M3U8, "Французская")
+        assertEquals(DownloadChoices.batchChoice(mp4), DownloadChoices.batchChoice(hls))
+        assertEquals(listOf(mp4, hls), DownloadChoices.mirrors(mp4, listOf(original, hls)))
+    }
+
     @Test fun oldZonaQueueMatchesAfterUnverifiedResolutionTagIsRemoved() = runBlocking {
         val source = "Кадроград · Zona"
         val direct = newExtractorLink(source, "Zona · Дубляж [Rus, SDR] · 720×300 · MP4",

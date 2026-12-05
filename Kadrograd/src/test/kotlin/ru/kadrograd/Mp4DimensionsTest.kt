@@ -42,8 +42,13 @@ class Mp4DimensionsTest {
 
 }
 
-internal fun mp4WithVideoDimensions(width: Int, height: Int): ByteArray =
-    atom("ftyp", "isom".toByteArray()) + atom("moov", track("vide", width, height))
+internal fun mp4WithVideoDimensions(width: Int, height: Int, durationSeconds: Int? = null): ByteArray {
+    val audio = if (durationSeconds == null) byteArrayOf() else {
+        val header = ByteBuffer.allocate(20).putInt(12, 1_000).putInt(16, durationSeconds * 1_000).array()
+        atom("mvhd", header) + track("soun", 0, 0)
+    }
+    return atom("ftyp", "isom".toByteArray()) + atom("moov", track("vide", width, height) + audio)
+}
 
 private fun track(handler: String, width: Int, height: Int): ByteArray {
     val sample = ByteBuffer.allocate(28).putShort(24, width.toShort()).putShort(26, height.toShort()).array()

@@ -24,16 +24,17 @@ class KadrogradPlugin : Plugin() {
         val vost = VostProvider(saved("vost_web"))
         val vibe = VibeProvider(saved("vibe"))
         val zona = ZonaProvider(saved("zona"))
+        val ladybug = LadybugProvider()
         val badgePrefs = context.getSharedPreferences("kadrograd_verified_quality", Context.MODE_PRIVATE)
         zona.badges = QualityBadges(badgePrefs.getStringSet("uhd",emptySet()).orEmpty()) { entries ->
             badgePrefs.edit().putStringSet("uhd",entries).apply()
         }
-        val catalog = UnifiedCatalogProvider(linkedMapOf("zona" to zona, "libria" to libria, "vost" to vost).apply {
+        val catalog = UnifiedCatalogProvider(linkedMapOf("zona" to zona, "libria" to libria, "vost" to vost, "ladybug" to ladybug).apply {
             if (prefs.getBoolean("experimental_vibe", false)) put("vibe", vibe)
             if (prefs.getBoolean("experimental_rezka", false)) put("rezka", rezka)
             if (prefs.getBoolean("experimental_filmix", false)) put("filmix", filmix)
         })
-        val providers = listOf(zona,vibe,libria,vost,rezka,filmix,catalog)
+        val providers = listOf(zona,vibe,libria,vost,rezka,filmix,ladybug,catalog)
         // Do not inherit the old 1080p-only mode when upgrading.
         val strictQualityKey = "restrict_to_full_hd"
         providers.forEach { it.fullHdOnly = prefs.getBoolean(strictQualityKey,false) }
