@@ -15,7 +15,7 @@ import org.junit.Test
 import java.util.concurrent.atomic.AtomicInteger
 
 class LadybugContractTest {
-    @Test fun excludesTheUpcomingTrailerAndRetainsEachPublishedVoiceAndQuality() = runBlocking {
+    @Test fun combinesVoicesFromAllPlaylistsAndExcludesTheUpcomingTrailer() = runBlocking {
         MockWebServer().use { server ->
             server.start()
             val base = server.url("/").toString().trimEnd('/')
@@ -37,7 +37,8 @@ class LadybugContractTest {
                     "/php/get-playlists.php" -> when (request.url.queryParameter("ep")) {
                         "701" -> {
                             publishedPlaylistRequests.incrementAndGet()
-                            if (request.url.host != "127.0.0.1") MockResponse(code = 503)
+                            if (request.url.host != "127.0.0.1")
+                                reply("""[{"file":"{TheDoctor Team}$base/1080.mp4;{Юпикс}$base/540.mp4"}]""")
                             else reply("""[{"file":"{TheDoctor team}$base/trailer.mp4;{TheDoctor team}$base/1080.mp4;{Вторая студия}$base/720.mp4",
                                 "subtitle":"[Русские]$base/subs.vtt"},{"file":"{TheDoctor Team}$base/master.m3u8","subtitle":null}]""")
                         }
@@ -45,8 +46,13 @@ class LadybugContractTest {
                         else -> MockResponse(code = 404)
                     }
                     "/ep/playlists/101.txt" -> reply("""[{"file":"{Дисней}$base/1080.mp4;{SDI Media}$base/720.mp4"}]""")
-                    "/1080.mp4" -> mp4(1920, 1080, 1_325)
+                    "/ep/playlists/601.txt" -> reply("""[{"file":"{ТВ-3}$base/1080.mp4;{ТВ-3 ЦЕНЗУРА}$base/720.mp4"}]""")
+                    "/ep/playlists/701.txt" -> reply("""[{"file":"{Юпикс}$base/540.mp4;{Французский}$base/360.mp4"}]""")
+                    "/1080.mp4" -> if (request.headers["Referer"] == "$base/ep/s7/e1/") MockResponse(code = 403)
+                        else mp4(1920, 1080, 1_325)
                     "/720.mp4" -> mp4(1280, 720, 1_325)
+                    "/540.mp4" -> mp4(960, 540, 1_325)
+                    "/360.mp4" -> mp4(640, 360, 1_325)
                     "/trailer.mp4" -> mp4(1920, 1080, 43)
                     "/master.m3u8" -> reply("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=400000,RESOLUTION=854x480\nvariant.tar\n")
                     "/variant.tar" -> reply("#EXTM3U\n#EXTINF:1325.0,\nsegment.tar\n#EXT-X-ENDLIST\n")
@@ -66,17 +72,21 @@ class LadybugContractTest {
             val subtitles = mutableListOf<SubtitleFile>()
             assertTrue(provider.loadLinks(show.episodes.last().data, false, subtitles::add, links::add))
             assertEquals(4, publishedPlaylistRequests.get())
-            assertEquals(listOf(1080, 720, 480), links.map { it.quality })
-            assertEquals(listOf(ExtractorLinkType.VIDEO, ExtractorLinkType.VIDEO, ExtractorLinkType.M3U8), links.map { it.type })
-            assertTrue(links.first().name.startsWith("TheDoctor Team"))
-            assertTrue(links[1].name.startsWith("Вторая студия"))
-            assertTrue(links.last().name.startsWith("TheDoctor Team"))
+            assertEquals(listOf(1080, 720, 540, 480, 360), links.map { it.quality })
+            assertEquals(listOf("TheDoctor Team", "Вторая студия", "Юпикс", "TheDoctor Team", "Французский оригинал"),
+                links.map { it.name.substringBefore(" ·") })
+            assertEquals(ExtractorLinkType.M3U8, links[3].type)
             assertEquals("Русские", subtitles.single().lang)
-            assertTrue(links.all { it.referer == "$mirror/ep/s7/e1/" })
+            assertEquals(listOf(mirror, mirror, base, mirror, base).map { "$it/ep/s7/e1/" }, links.map { it.referer })
             assertEquals("$mirror/ep/s7/e1/", subtitles.single().headers?.get("Referer"))
             val archiveLinks = mutableListOf<ExtractorLink>()
             assertTrue(provider.loadLinks(show.episodes.first().data, false, {}, archiveLinks::add))
-            assertEquals(listOf("Дисней", "SDI Media"), archiveLinks.map { it.name.substringBefore(" ·") })
+            assertEquals(listOf("Кириллица (Дисней)", "SDI Media"), archiveLinks.map { it.name.substringBefore(" ·") })
+            val officialDubs = mutableListOf<ExtractorLink>()
+            assertTrue(provider.loadLinks("$base/ep/s6/e1/", false, {}, officialDubs::add))
+            assertEquals(listOf("Zone Vision (ТВ-3)", "Zone Vision (ТВ-3, версия с цензурой)"),
+                officialDubs.map { it.name.substringBefore(" ·") })
+            assertTrue(officialDubs.first().extractorData.orEmpty().contains("\"0\":\"ТВ-3\""))
         }
     }
 }

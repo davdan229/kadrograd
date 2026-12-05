@@ -47,6 +47,7 @@ internal class LadybugProvider(
         val isMp4 get() = URI(url).path.endsWith(".mp4", ignoreCase = true)
     }
     private data class Rendition(val url: String, val format: ExtractorLinkType, val dimensions: ZonaTracks.Variant)
+    private data class LocatedRendition(val voice: Voice, val rendition: Rendition, val referer: String)
     private data class Player(@JsonProperty("file") val file: String? = null, @JsonProperty("subtitle") val subtitle: String? = null)
     private data class Playlist(val referer: String, val players: List<Player>, val voices: List<Voice>)
 
@@ -99,38 +100,53 @@ internal class LadybugProvider(
         callback: (ExtractorLink) -> Unit): Boolean = coroutineScope {
         val started = TimeSource.Monotonic.markNow()
         val episode = episodeInfo(data) ?: return@coroutineScope false
-        val (referer, players, candidates) = playlist(episode) ?: unavailable("не удалось получить список озвучек")
+        val playlists = playlists(episode)
+        if (playlists.isEmpty()) unavailable("не удалось получить список озвучек")
+        val candidates = voiceReferers(playlists)
         val limit = Semaphore(6)
-        val found = java.util.concurrent.ConcurrentLinkedQueue<Pair<Voice, Rendition>>()
+        val found = java.util.concurrent.ConcurrentLinkedQueue<LocatedRendition>()
         val remaining = (32_000 - started.elapsedNow().inWholeMilliseconds).coerceAtMost(27_000)
         withTimeoutOrNull(remaining) {
             coroutineScope {
-                for (voice in candidates.sortedByDescending(Voice::isMp4)) launch {
+                for ((voice, referers) in candidates.entries.sortedByDescending { it.key.isMp4 }) launch {
                     if (voice.isMp4) {
-                        limit.withPermit { mp4(voice.url, referer) }?.let { found.add(voice to it) }
+                        for (referer in referers) {
+                            val rendition = limit.withPermit { mp4(voice.url, referer) } ?: continue
+                            found.add(LocatedRendition(voice, rendition, referer))
+                            break
+                        }
                     } else {
-                        val variants = limit.withPermit { hlsVariants(voice.url, referer) }
+                        val variants = limit.withPermit {
+                            referers.firstNotNullOfOrNull { referer -> hlsVariants(voice.url, referer).takeIf(List<Rendition>::isNotEmpty) }
+                        }.orEmpty()
                         for (rendition in variants) launch {
-                            if (limit.withPermit { fullHls(rendition.url, referer) }) found.add(voice to rendition)
+                            val referer = limit.withPermit { referers.firstOrNull { fullHls(rendition.url, it) } }
+                            if (referer != null) found.add(LocatedRendition(voice, rendition, referer))
                         }
                     }
                 }
             }
         }
         if (found.isEmpty()) unavailable("не удалось подтвердить полную серию")
-        val ordered = found.sortedBy { candidates.indexOf(it.first) }.map { (voice, rendition) -> voice.name to rendition }
-        ordered.distinctBy { (voice, rendition) -> Triple(voice, rendition.dimensions, rendition.format) }.forEach { (voice, rendition) ->
-            val format = if (rendition.format == ExtractorLinkType.VIDEO) "MP4" else "HLS"
-            callback(newExtractorLink(name, "$voice · ${rendition.dimensions.dimensions} · $format", rendition.url, rendition.format) {
-                quality = rendition.dimensions.playbackQuality
-                this.referer = referer
-                headers = userAgent
-                extractorData = mapOf("kind" to "ladybug-rendition-v1", "width" to rendition.dimensions.width,
-                    "height" to rendition.dimensions.height, "voices" to mapOf("0" to voice)).toJson()
-            })
-        }
-        players.flatMap { StreamTools.labeledUrls(it.subtitle.orEmpty()) }.distinct().filter { mediaUrl(it.url) != null }
-            .forEach { subtitle ->
+        val priority = candidates.keys.withIndex().associate { it.value to it.index }
+        found.sortedWith(compareBy({ priority.getValue(it.voice) }, { -it.rendition.dimensions.playbackQuality }))
+            .distinctBy { (voice, rendition) -> Triple(voice.name, rendition.dimensions, rendition.format) }
+            .forEach { (voice, rendition, referer) ->
+                val format = if (rendition.format == ExtractorLinkType.VIDEO) "MP4" else "HLS"
+                val label = voiceLabel(voice.name, episode.season)
+                callback(newExtractorLink(name, "$label · ${rendition.dimensions.dimensions} · $format", rendition.url, rendition.format) {
+                    quality = rendition.dimensions.playbackQuality
+                    this.referer = referer
+                    headers = userAgent
+                    // Existing batch downloads match the playlist voice name.
+                    extractorData = mapOf("kind" to "ladybug-rendition-v1", "width" to rendition.dimensions.width,
+                        "height" to rendition.dimensions.height, "voices" to mapOf("0" to voice.name)).toJson()
+                })
+            }
+        playlists.flatMap { (referer, players) ->
+            players.flatMap { StreamTools.labeledUrls(it.subtitle.orEmpty()) }.map { it to referer }
+        }.distinctBy { it.first }.filter { mediaUrl(it.first.url) != null }
+            .forEach { (subtitle, referer) ->
                 subtitleCallback(newSubtitleFile(subtitle.label, subtitle.url) {
                     headers = userAgent + ("Referer" to referer)
                 })
@@ -152,13 +168,29 @@ internal class LadybugProvider(
         return uri.takeIf { it.host in mediaHosts || it.host.endsWith(".cdn.rumble.cloud") || it.host == URI(mainUrl).host }
     }
 
-    private suspend fun playlist(episode: EpisodeInfo): Playlist? = withTimeoutOrNull(13_000) {
+    private suspend fun playlists(episode: EpisodeInfo): List<Playlist> = coroutineScope {
         val path = URI(episode.url).rawPath
-        val live = listOf(mainUrl, catalogMirror).distinct().firstNotNullOfOrNull { origin ->
+        val live = listOf(mainUrl, catalogMirror).distinct().map { origin ->
             val referer = "$origin$path"
-            readPlaylist("$origin/php/get-playlists.php?ep=${episode.playlistId}", referer)
+            async { readPlaylist("$origin/php/get-playlists.php?ep=${episode.playlistId}", referer) }
         }
-        live ?: playlistArchive?.let { readPlaylist("$it/ep/playlists/${episode.playlistId}.txt", episode.url) }
+        val archive = playlistArchive?.let { origin ->
+            async { readPlaylist("$origin/ep/playlists/${episode.playlistId}.txt", episode.url) }
+        }
+        (live + listOfNotNull(archive)).awaitAll().filterNotNull()
+    }
+
+    private fun voiceReferers(playlists: List<Playlist>): Map<Voice, List<String>> =
+        playlists.flatMap { playlist -> playlist.voices.map { it to playlist.referer } }.distinct()
+            .groupBy({ it.first }, { it.second })
+
+    private fun voiceLabel(voice: String, season: Int): String = when {
+        voice == "Дисней" && season in 1..4 -> "Кириллица (Дисней)"
+        voice == "ТВ-3" && season in 5..6 -> "Zone Vision (ТВ-3)"
+        voice == "ТВ-3 ЦЕНЗУРА" && season in 5..6 -> "Zone Vision (ТВ-3, версия с цензурой)"
+        voice == "Английская" -> "Английский дубляж"
+        voice == "Французская" -> "Французский оригинал"
+        else -> voice
     }
 
     private suspend fun readPlaylist(url: String, referer: String): Playlist? {
@@ -184,11 +216,10 @@ internal class LadybugProvider(
     }.distinct()
 
     private suspend fun hasPublishedMedia(episode: EpisodeInfo): Boolean = withTimeoutOrNull(18_000) {
-        val playlist = playlist(episode) ?: return@withTimeoutOrNull false
-        val (files, streams) = playlist.voices.partition(Voice::isMp4)
-        files.take(3).any { mp4(it.url, playlist.referer) != null } ||
-            streams.take(3).any { voice ->
-                hlsVariants(voice.url, playlist.referer).take(2).any { fullHls(it.url, playlist.referer) }
+        val (files, streams) = voiceReferers(playlists(episode)).entries.partition { it.key.isMp4 }
+        files.any { (voice, referers) -> referers.any { mp4(voice.url, it) != null } } ||
+            streams.any { (voice, referers) ->
+                referers.any { referer -> hlsVariants(voice.url, referer).any { fullHls(it.url, referer) } }
             }
     } == true
 
