@@ -4,7 +4,7 @@
 
 An Android app based on CloudStream 4.8.0 with the Kadrograd extension and a downloader for DASH and HLS streams with separate audio. The app preserves the CloudStream interface. Its application ID, `ru.kadrograd.cloudstream`, lets it install alongside official CloudStream.
 
-APK 1.0.0-beta.9 includes Kadrograd 1.2.1. The beta.7 to beta.8 upgrade was tested on Android 13 with app data preserved. [Download the APK](https://github.com/davdan229/kadrograd/releases/tag/client-v1.0.0-beta.9) · [Release checks](https://github.com/davdan229/kadrograd/actions/runs/47497839286).
+APK 1.0.0-beta.9 includes Kadrograd 1.2.1. The beta.8 to beta.9 upgrade was tested on Android 13 with app data preserved. [Download the APK](https://github.com/davdan229/kadrograd/releases/tag/client-v1.0.0-beta.9) · [Release checks](https://github.com/davdan229/kadrograd/actions/runs/47500783446).
 
 ## Downloads and offline playback
 
