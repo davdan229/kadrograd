@@ -17,10 +17,12 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.jsoup.Jsoup
 import java.io.IOException
 import java.net.URI
+import kotlin.time.TimeSource
 
 internal class LadybugProvider(
     baseUrl: String = "https://ledybag.website",
     private val catalogMirror: String = if (baseUrl == "https://ledybag.website") "https://ladyblog.click" else baseUrl,
+    private val playlistArchive: String? = "https://miraculous.cfd".takeIf { baseUrl == "https://ledybag.website" },
 ) : QualityProvider() {
     override var mainUrl = baseUrl
     override var name = "Кадроград · Леди Баг"
@@ -95,11 +97,13 @@ internal class LadybugProvider(
 
     override suspend fun loadSourceLinks(data: String, isCasting: Boolean, subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit): Boolean = coroutineScope {
+        val started = TimeSource.Monotonic.markNow()
         val episode = episodeInfo(data) ?: return@coroutineScope false
         val (referer, players, candidates) = playlist(episode) ?: unavailable("не удалось получить список озвучек")
         val limit = Semaphore(6)
         val found = java.util.concurrent.ConcurrentLinkedQueue<Pair<Voice, Rendition>>()
-        withTimeoutOrNull(27_000) {
+        val remaining = (32_000 - started.elapsedNow().inWholeMilliseconds).coerceAtMost(27_000)
+        withTimeoutOrNull(remaining) {
             coroutineScope {
                 for (voice in candidates.sortedByDescending(Voice::isMp4)) launch {
                     if (voice.isMp4) {
@@ -148,15 +152,20 @@ internal class LadybugProvider(
         return uri.takeIf { it.host in mediaHosts || it.host.endsWith(".cdn.rumble.cloud") || it.host == URI(mainUrl).host }
     }
 
-    private suspend fun playlist(episode: EpisodeInfo): Playlist? = withTimeoutOrNull(7_500) {
+    private suspend fun playlist(episode: EpisodeInfo): Playlist? = withTimeoutOrNull(13_000) {
         val path = URI(episode.url).rawPath
-        listOf(mainUrl, catalogMirror).firstNotNullOfOrNull { origin ->
+        val live = listOf(mainUrl, catalogMirror).distinct().firstNotNullOfOrNull { origin ->
             val referer = "$origin$path"
-            val players = readText("$origin/php/get-playlists.php?ep=${episode.playlistId}", referer, timeoutSeconds = 4)
-                ?.let { tryParseJson<List<Player>>(it)?.take(4) }
-                ?: return@firstNotNullOfOrNull null
-            voices(players).takeIf(List<Voice>::isNotEmpty)?.let { Playlist(referer, players, it) }
+            readPlaylist("$origin/php/get-playlists.php?ep=${episode.playlistId}", referer)
         }
+        live ?: playlistArchive?.let { readPlaylist("$it/ep/playlists/${episode.playlistId}.txt", episode.url) }
+    }
+
+    private suspend fun readPlaylist(url: String, referer: String): Playlist? {
+        val players = readText(url, referer, timeoutSeconds = 4)?.let {
+            tryParseJson<List<Player>>(it)?.take(4)
+        } ?: return null
+        return voices(players).takeIf(List<Voice>::isNotEmpty)?.let { Playlist(referer, players, it) }
     }
 
     private fun voices(players: List<Player>): List<Voice> = players.flatMap { player ->
@@ -174,7 +183,7 @@ internal class LadybugProvider(
         }.take(18).toList()
     }.distinct()
 
-    private suspend fun hasPublishedMedia(episode: EpisodeInfo): Boolean = withTimeoutOrNull(12_000) {
+    private suspend fun hasPublishedMedia(episode: EpisodeInfo): Boolean = withTimeoutOrNull(18_000) {
         val playlist = playlist(episode) ?: return@withTimeoutOrNull false
         val (files, streams) = playlist.voices.partition(Voice::isMp4)
         files.take(3).any { mp4(it.url, playlist.referer) != null } ||

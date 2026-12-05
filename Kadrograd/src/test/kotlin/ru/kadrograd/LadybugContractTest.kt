@@ -44,6 +44,7 @@ class LadybugContractTest {
                         "702" -> reply("""[{"file":"{Дубляж}$base/trailer.mp4"}]""")
                         else -> MockResponse(code = 404)
                     }
+                    "/ep/playlists/101.txt" -> reply("""[{"file":"{Дисней}$base/1080.mp4;{SDI Media}$base/720.mp4"}]""")
                     "/1080.mp4" -> mp4(1920, 1080, 1_325)
                     "/720.mp4" -> mp4(1280, 720, 1_325)
                     "/trailer.mp4" -> mp4(1920, 1080, 43)
@@ -53,7 +54,7 @@ class LadybugContractTest {
                     else -> MockResponse(code = 404)
                 }
             }
-            val provider = LadybugProvider(base, mirror)
+            val provider = LadybugProvider(base, mirror, playlistArchive = base)
             val search = provider.search("леди баг и супер кот 7 сезон")
             assertEquals(1, search.size)
             assertTrue(provider.search("Рик и Морти").isEmpty())
@@ -73,6 +74,9 @@ class LadybugContractTest {
             assertEquals("Русские", subtitles.single().lang)
             assertTrue(links.all { it.referer == "$mirror/ep/s7/e1/" })
             assertEquals("$mirror/ep/s7/e1/", subtitles.single().headers?.get("Referer"))
+            val archiveLinks = mutableListOf<ExtractorLink>()
+            assertTrue(provider.loadLinks(show.episodes.first().data, false, {}, archiveLinks::add))
+            assertEquals(listOf("Дисней", "SDI Media"), archiveLinks.map { it.name.substringBefore(" ·") })
         }
     }
 }
