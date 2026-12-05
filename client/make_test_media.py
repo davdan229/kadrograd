@@ -25,7 +25,8 @@ def generate(root):
         "-use_template", "1", "-use_timeline", "1", "-adaptation_sets", "id=0,streams=0 id=1,streams=1 id=2,streams=2 id=3,streams=3 id=4,streams=4 id=5,streams=5 id=6,streams=6",
         "-init_seg_name", "init-$RepresentationID$.webm", "-media_seg_name", "chunk-$RepresentationID$-$Number%05d$.webm", "manifest.mpd",
     ], dash)
-    ffmpeg(["-f", "lavfi", "-i", "color=c=navy:s=1920x1080:r=2:d=12", "-an", "-c:v", "libx264", "-preset", "ultrafast",
+    ffmpeg(["-f", "lavfi", "-i", "color=c=navy:s=1920x1080:r=2:d=12", "-vf", "setsar=135/136:max=2000",
+            "-an", "-c:v", "libx264", "-preset", "ultrafast",
             "-pix_fmt", "yuv420p", "-g", "2", "-f", "hls", "-hls_time", "1", "-hls_playlist_type", "vod",
             "-hls_segment_filename", "video-%d.ts", "video.m3u8"], hls)
     for label, frequency in [("a", 440), ("b", 880)]:

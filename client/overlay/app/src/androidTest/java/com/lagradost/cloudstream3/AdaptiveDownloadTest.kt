@@ -912,6 +912,16 @@ class AdaptiveDownloadTest {
                 val link = newExtractorLink("Fixture", "Studio B", "${server.origin}/hls/master.m3u8", ExtractorLinkType.M3U8) { quality = 1080 }
                 assertTrue(withTimeout(90_000) { AdaptiveDownload.exportToFile(context, link, output, selection(1080, 4)) })
                 assertTracks(output, 1920, 1080, "video/avc", "audio/mp4a-latm")
+                val extractor = MediaExtractor()
+                try {
+                    extractor.setDataSource(output.absolutePath)
+                    val video = (0 until extractor.trackCount).map(extractor::getTrackFormat)
+                        .single { it.getString("mime") == "video/avc" }
+                    assertEquals(135.0 / 136.0,
+                        video.getInteger("sar-width").toDouble() / video.getInteger("sar-height"), 0.00001)
+                } finally {
+                    extractor.release()
+                }
                 assertTrue(server.requests.any { it.contains("audio-b-") })
                 assertFalse(server.requests.any { it.contains("audio-a") })
                 assertTrue("HLS did not resume the interrupted segment", server.ranges.any { it.first.endsWith("/video-1.ts") && it.second > 0 })

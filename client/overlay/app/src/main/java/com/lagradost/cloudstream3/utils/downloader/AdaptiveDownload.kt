@@ -18,7 +18,7 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.transformer.Codec
 import androidx.media3.transformer.Composition
-import androidx.media3.transformer.CompressedWebmAssetLoader
+import androidx.media3.transformer.CompressedVideoAssetLoader
 import androidx.media3.transformer.DefaultDecoderFactory
 import androidx.media3.transformer.ExoPlayerAssetLoader
 import androidx.media3.transformer.ExportException
@@ -266,7 +266,7 @@ object AdaptiveDownload {
         val sourceVideo = java.util.concurrent.atomic.AtomicReference<Format>()
         val sourceDuration = AtomicLong(C.TIME_UNSET)
         val lastVideoSample = AtomicLong(C.TIME_UNSET)
-        val loader = CompressedWebmAssetLoader.wrap(
+        val loader = CompressedVideoAssetLoader.wrap(
             ExoPlayerAssetLoader.Factory(context, DefaultDecoderFactory.Builder(context).build(), Clock.DEFAULT, mediaSource),
             sourceVideo::set,
             sourceDuration::set,

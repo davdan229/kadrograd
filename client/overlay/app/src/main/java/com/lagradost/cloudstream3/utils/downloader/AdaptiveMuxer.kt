@@ -84,7 +84,12 @@ internal class AdaptiveMuxer(private val path: String, private val container: (S
     override fun close() {
         if (closed) return
         closed = true
-        try { mp4?.close() }
+        try {
+            mp4?.let { writer ->
+                writer.close()
+                sourceVideo()?.let { restoreMp4PixelAspect(path, it.pixelWidthHeightRatio) }
+            }
+        }
         finally {
             try {
                 webm?.close()

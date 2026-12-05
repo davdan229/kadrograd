@@ -6,10 +6,10 @@ import androidx.media3.common.util.UnstableApi;
 import java.util.function.Consumer;
 import java.util.function.LongConsumer;
 
-/** Lets the download muxer preserve WebM display dimensions without decoding video frames. */
+/** Lets the download muxer preserve the source pixel aspect ratio without decoding frames. */
 @UnstableApi
-public final class CompressedWebmAssetLoader {
-    private CompressedWebmAssetLoader() {}
+public final class CompressedVideoAssetLoader {
+    private CompressedVideoAssetLoader() {}
 
     public static AssetLoader.Factory wrap(
             AssetLoader.Factory upstream, Consumer<Format> videoFormat, LongConsumer sourceDuration) {
@@ -28,10 +28,9 @@ public final class CompressedWebmAssetLoader {
 
                     @Override
                     public boolean onTrackAdded(Format format, int supportedOutputTypes) {
-                        boolean webmVideo = MimeTypes.VIDEO_VP8.equals(format.sampleMimeType)
-                                || MimeTypes.VIDEO_VP9.equals(format.sampleMimeType);
                         float ratio = format.pixelWidthHeightRatio;
-                        if (webmVideo && ratio > 0 && ratio < Float.POSITIVE_INFINITY && ratio != 1f
+                        if (MimeTypes.isVideo(format.sampleMimeType)
+                                && ratio > 0 && ratio < Float.POSITIVE_INFINITY && ratio != 1f
                                 && (supportedOutputTypes & AssetLoader.SUPPORTED_OUTPUT_TYPE_ENCODED) != 0) {
                             videoFormat.accept(format);
                             // Transformer normally rescales non-square pixels as a video effect.
