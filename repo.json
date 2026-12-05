@@ -1,6 +1,6 @@
 {
   "name": "Кадроград",
-  "description": "Русскоязычные источники кино, сериалов, мультфильмов и аниме для Cloudstream",
+  "description": "Русскоязычные каталоги для CloudStream, регион Россия / Russian-language catalogs for CloudStream, Russia",
   "manifestVersion": 1,
   "pluginLists": ["https://raw.githubusercontent.com/davdan229/kadrograd/builds/plugins.json"]
 }
