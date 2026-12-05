@@ -61,6 +61,65 @@ class UnifiedCatalogProviderTest {
         assertTrue(sameTitle!!.episodesFor(path, mismatch).isEmpty())
     }
 
+    @Test fun studioFilmKeepsOneCardAndOffersBothSources() = runBlocking {
+        val official = FilmFixture("mosfilm")
+        val zona = FilmFixture("zona")
+        val catalog = UnifiedCatalogProvider(linkedMapOf("zona" to zona, "mosfilm" to official))
+        val card = catalog.search("Владивосток").single()
+        assertTrue(card.url.endsWith("/film/kp-4456630"))
+        val opened = catalog.load(card.url) as MovieLoadResponse
+        val previous = catalog.load("${catalog.mainUrl}/catalog/source/zona/movies/vladivostok-2021") as MovieLoadResponse
+        assertEquals(opened.uniqueUrl, previous.uniqueUrl)
+        val links = mutableListOf<ExtractorLink>()
+        assertTrue(catalog.loadLinks(opened.dataUrl, false, {}, links::add))
+        assertEquals(listOf(1080, 720), links.map { it.quality })
+        assertEquals(setOf(official.name, zona.name), links.map { it.source }.toSet())
+
+        zona.available = false
+        val fallback = catalog.load(card.url) as MovieLoadResponse
+        assertEquals(opened.uniqueUrl, fallback.uniqueUrl)
+        links.clear()
+        assertTrue(catalog.loadLinks(fallback.dataUrl, false, {}, links::add))
+        assertEquals(listOf(official.name), links.map { it.source })
+
+        zona.available = true
+        official.wrongRelease = true
+        links.clear()
+        val original = catalog.load(card.url) as MovieLoadResponse
+        assertTrue(catalog.loadLinks(original.dataUrl, false, {}, links::add))
+        assertEquals(listOf(zona.name), links.map { it.source })
+    }
+
+    private class FilmFixture(private val id: String) : MainAPI() {
+        override var name = "Fixture $id"
+        override var mainUrl = "https://$id.example"
+        var available = true
+        var wrongRelease = false
+        private val film = requireNotNull(CatalogFilms.byKey("kp-4456630"))
+        private val path = film.paths.single { it.source == id }
+
+        override suspend fun search(query: String): List<SearchResponse> {
+            if (!available) throw ErrorLoadingException("Нет соединения")
+            return listOf(newMovieSearchResponse(film.title, mainUrl + path.path, TvType.Movie, fix = false))
+        }
+
+        override suspend fun load(url: String): LoadResponse {
+            if (!available) throw ErrorLoadingException("Нет соединения")
+            assertEquals(mainUrl + path.path, url)
+            val playback = if (id == "zona") ZonaProvider.PlaybackRef(url, film.kpId).toJson()
+            else MosfilmProvider.Playback(url, if (wrongRelease) "wrong" else film.rutubeId).toJson()
+            return newMovieLoadResponse(film.title, url, TvType.Movie, playback) { year = film.year }
+        }
+
+        override suspend fun loadLinks(data: String, isCasting: Boolean, subtitleCallback: (SubtitleFile) -> Unit,
+            callback: (ExtractorLink) -> Unit): Boolean {
+            callback(newExtractorLink(name, name, "$mainUrl/video.mp4", ExtractorLinkType.VIDEO) {
+                quality = if (id == "mosfilm") 1080 else 720
+            })
+            return true
+        }
+    }
+
     private class Fixture(private val id: String, private val unavailable: Boolean = false,
         private val mismatchedMal: Boolean = false) : MainAPI() {
         override var name = "Fixture $id"

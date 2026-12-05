@@ -125,6 +125,7 @@ class SourceInspectionCheck {
         val api: MainAPI = when (System.getenv("KADROGRAD_MOVIE_SOURCE") ?: "zona") {
             "zona" -> ZonaProvider("https://w1.zona.im")
             "filmix" -> FilmixProvider("https://filmix.gg")
+            "mosfilm" -> MosfilmProvider()
             else -> error("Unknown movie source")
         }
         val filmTypes = setOf(TvType.Movie, TvType.Cartoon, TvType.AnimeMovie)
@@ -162,7 +163,8 @@ class SourceInspectionCheck {
             } catch (failure: Exception) {
                 failures += "$query: ${failure.javaClass.simpleName}"
             } catch (failure: AssertionError) {
-                failures += "$query: expected catalog or playback data missing"
+                val detail = failure.message?.replace(Regex("https?://[^\\s]+"), "<url>")?.take(180)
+                failures += "$query: ${detail ?: "expected catalog or playback data missing"}"
             }
         }
         assertTrue("Source inspections unavailable: $failures", failures.isEmpty())

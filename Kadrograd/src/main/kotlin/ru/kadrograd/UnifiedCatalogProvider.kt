@@ -67,27 +67,34 @@ internal class UnifiedCatalogProvider(private val sources: Map<String, MainAPI>)
         val origin = URI(api.mainUrl)
         if (uri.scheme != origin.scheme || uri.rawAuthority != origin.rawAuthority) return null
         val path = uri.rawPath + (uri.rawQuery?.let { "?$it" } ?: "")
-        return CatalogPath(id, path).takeIf { validPath(it.path) }?.let { Hit(it, card) }
+        return CatalogPath(id, path).takeIf { validPath(it.path) && (id != "mosfilm" || CatalogFilms.byPath(it) != null) }
+            ?.let { Hit(it, card) }
     }
 
     private fun cards(hits: List<Hit>): List<SearchResponse> {
         return hits.groupBy { CatalogEditions.byPath(it.path)?.let { series -> "series/${series.key}" }
+            ?: CatalogFilms.byPath(it.path)?.let { film -> "film/${film.key}" }
             ?: "source/${it.path.source}${it.path.path}" }.map { (key, group) ->
             val series = CatalogEditions.byPath(group.first().path)
+            val film = CatalogFilms.byPath(group.first().path)
             val source = group.firstOrNull { it.path.source == "zona" && series != null }?.card ?: group.first().card
-            val label = series?.title ?: source.name
-            val type = if (series != null) TvType.Anime else source.type ?: TvType.Movie
+            val label = series?.title ?: film?.title ?: source.name
+            val type = when {
+                series != null -> TvType.Anime
+                film != null -> TvType.Movie
+                else -> source.type ?: TvType.Movie
+            }
             val url = catalog + key
             val dub = group.mapNotNull { (it.card as? AnimeSearchResponse)?.dubStatus }.flatten().toMutableSet()
             val poster = group.firstOrNull { it.card.posterUrl != null }?.card ?: source
-            val result = if (source is AnimeSearchResponse || series != null) {
+            val result = if (series != null || (film == null && source is AnimeSearchResponse)) {
                 newAnimeSearchResponse(label, url, type, fix = false) {
                     if (dub.isNotEmpty()) dubStatus = dub
                     year = series?.editions?.first()?.year ?: (source as? AnimeSearchResponse)?.year
                 }
             } else {
                 newMovieSearchResponse(label, url, type, fix = false) {
-                    year = (source as? MovieSearchResponse)?.year
+                    year = film?.year ?: (source as? MovieSearchResponse)?.year
                 }
             }
             result.posterUrl = poster.posterUrl
@@ -102,6 +109,7 @@ internal class UnifiedCatalogProvider(private val sources: Map<String, MainAPI>)
         if (!url.startsWith(catalog)) unavailable()
         val key = url.removePrefix(catalog)
         if (key.startsWith("series/")) return loadSeries(url, CatalogEditions.byKey(key.removePrefix("series/")) ?: unavailable())
+        if (key.startsWith("film/")) return loadFilm(url, CatalogFilms.byKey(key.removePrefix("film/")) ?: unavailable())
         val route = key.takeIf { it.startsWith("source/") }?.removePrefix("source/") ?: unavailable()
         val source = route.substringBefore('/')
         val relative = "/" + route.substringAfter('/', "")
@@ -109,6 +117,7 @@ internal class UnifiedCatalogProvider(private val sources: Map<String, MainAPI>)
         if (!validPath(relative)) unavailable()
         val path = CatalogPath(source, relative)
         CatalogEditions.byPath(path)?.let { return loadSeries(catalog + "series/" + it.key, it) }
+        CatalogFilms.byPath(path)?.let { return loadFilm(catalog + "film/" + it.key, it) }
         val title = api.load(api.mainUrl.trimEnd('/') + relative) ?: unavailable()
         val originalId = title.uniqueUrl
         return title.apply {
@@ -123,6 +132,30 @@ internal class UnifiedCatalogProvider(private val sources: Map<String, MainAPI>)
                 is TvSeriesLoadResponse -> episodes = episodes.map { it.copy(data = listOf(Playback(source, it.data)).toJson()) }
                 else -> unavailable()
             }
+        }
+    }
+
+    private suspend fun loadFilm(url: String, film: CatalogFilm): MovieLoadResponse = coroutineScope {
+        val releases = film.paths.mapNotNull { path ->
+            val api = sources[path.source] ?: return@mapNotNull null
+            async {
+                val response = available { api.load(api.mainUrl.trimEnd('/') + path.path) } as? MovieLoadResponse
+                    ?: return@async null
+                response.takeIf { film.matches(path, it) }?.let { path to it }
+            }
+        }.awaitAll().filterNotNull()
+        val card = releases.firstOrNull()?.second ?: unavailable()
+        val originalId = sources[film.zona.source]?.let { it.mainUrl.trimEnd('/') + film.zona.path } ?: url
+        val details = releases.firstOrNull { it.first == film.mosfilm }?.second
+        val playback = releases.map { (path, response) -> Playback(path.source, response.dataUrl) }.toJson()
+        card.apply {
+            name = film.title
+            apiName = this@UnifiedCatalogProvider.name
+            this.url = url
+            uniqueUrl = originalId
+            dataUrl = playback
+            if (posterUrl == null) posterUrl = details?.posterUrl
+            if (plot.isNullOrBlank()) plot = details?.plot
         }
     }
 

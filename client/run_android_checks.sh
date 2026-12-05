@@ -156,4 +156,5 @@ if ! adb pull /sdcard/Android/data/ru.kadrograd.cloudstream/files/android-checks
   fi
 fi
 require_passed_tests "$results/home-instrumentation.txt" 2
+if [ "$status" = 0 ] && [ -n "${KADROGRAD_MOVIE_QUERY:-}" ]; then verify_live_transfer; fi
 exit "$status"
