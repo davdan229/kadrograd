@@ -7,7 +7,7 @@
 | Что установить | Когда подходит | Выпуск |
 | --- | --- | --- |
 | **Расширение Кадроград** | Уже пользуетесь CloudStream. Добавляет каталоги, поиск и просмотр. | [Кадроград 1.2.0 · расширение .cs3](https://github.com/davdan229/kadrograd/releases/tag/v1.2.0) |
-| **CloudStream для Кадрограда** | Нужны встроенное расширение, скачивание из Zona и выбор качества и озвучки перед загрузкой. | [CloudStream 1.0.0-beta.8 · APK](https://github.com/davdan229/kadrograd/releases/tag/client-v1.0.0-beta.8) |
+| **CloudStream для Кадрограда** | Нужны встроенное расширение и скачивание с выбором качества и озвучки. | [CloudStream 1.0.0-beta.8 · APK](https://github.com/davdan229/kadrograd/releases/tag/client-v1.0.0-beta.8) |
 
 ### Расширение в обычном CloudStream
 
