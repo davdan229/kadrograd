@@ -238,6 +238,59 @@ dependencies {
 
             var read: Int
             var endedNormally = false""")
+    head_start = '        val headRequest = app.head(url = url, headers = headers, referer = referer, verify = false)'
+    head_end = '\n        Log.d(\n            TAG,\n            "Starting stream with url='
+    head_index = text.index(head_start)
+    head_tail = text.index(head_end, head_index)
+    text = text[:head_index] + """        val requestHeaders = headers + ("Accept-Encoding" to "identity")
+        val metadata = DownloadHttp.request(accept = setOf(501)) {
+            app.head(url = url, headers = requestHeaders, referer = referer, verify = false).okhttpResponse
+        }.use { response ->
+            when {
+                response.isSuccessful -> response.header("Content-Length")?.toLongOrNull()?.takeIf { it > 0 } to
+                    response.header("Accept-Ranges")?.trim()?.lowercase()
+                // Some public files serve GET while rejecting or omitting metadata for HEAD.
+                response.code in setOf(403, 404, 405, 501) -> null to null
+                else -> throw IOException("Media metadata request failed (HTTP ${response.code})")
+            }
+        }
+        val (headLength, rangeSupport) = metadata
+        val (contentLength, hasRangeSupport) = when (rangeSupport) {
+            "none" -> headLength to false
+            "bytes" -> headLength to true
+            else -> DownloadHttp.request {
+                app.get(
+                    url = url,
+                    headers = requestHeaders + ("Range" to "bytes=0-0"),
+                    referer = referer,
+                    verify = false
+                ).okhttpResponse
+            }.use { response ->
+                when (response.code) {
+                    206 -> {
+                        val range = response.header("Content-Range").orEmpty().trim()
+                        if (!range.startsWith("bytes 0-0/", ignoreCase = true)) {
+                            throw IOException("Unexpected response to the media range probe")
+                        }
+                        val size = range.substringAfter('/').toLongOrNull()?.takeIf { it > 0 }
+                        (size ?: headLength) to true
+                    }
+                    200 -> {
+                        val size = response.header("Content-Length")?.toLongOrNull()?.takeIf { it > 0 }
+                        (size ?: headLength) to false
+                    }
+                    else -> throw IOException("Media range probe failed (HTTP ${response.code})")
+                }
+            }
+        }
+""" + text[head_tail:]
+    text = replace_once(text, """            url = url,
+            headers = headers,
+            referer = referer,
+            chuckStartByte = ranges,""", """            url = url,
+            headers = requestHeaders,
+            referer = referer,
+            chuckStartByte = ranges,""")
     text = replace_once(text, """                }
             } catch (e: CancellationException) {
                 throw e

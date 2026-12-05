@@ -124,15 +124,16 @@ object AdaptiveDownload {
             if (Thread.currentThread().isInterrupted ||
                 (error is InterruptedIOException && error !is SocketTimeoutException) ||
                 (error is HttpDataSource.InvalidResponseCodeException &&
-                    error.responseCode !in setOf(408, 429) && error.responseCode !in 500..599)) throw error
+                    !DownloadHttp.isTransient(error.responseCode))) throw error
             val now = SystemClock.elapsedRealtime()
             if (attempts == 0) firstFailure = now
             val remaining = 90_000L - (now - firstFailure)
             if (remaining <= 0) throw error
             runCatching { upstream.close() }
-            val retryAfter = (error as? HttpDataSource.InvalidResponseCodeException)?.headerFields?.entries
-                ?.firstOrNull { it.key.equals("Retry-After", true) }?.value?.firstOrNull()?.toLongOrNull()
-            val delay = retryAfter?.coerceIn(1, 30)?.times(1_000) ?: (250L shl attempts.coerceAtMost(6))
+            val response = error as? HttpDataSource.InvalidResponseCodeException
+            val retryAfter = response?.headerFields?.entries
+                ?.firstOrNull { it.key.equals("Retry-After", true) }?.value?.firstOrNull()
+            val delay = DownloadHttp.retryDelay(retryAfter, response?.responseCode, attempts)
             if (delay > remaining) throw error
             attempts++
             gate.retryDelay(delay)

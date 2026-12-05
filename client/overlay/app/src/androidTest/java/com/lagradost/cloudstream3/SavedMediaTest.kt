@@ -137,6 +137,40 @@ class SavedMediaTest {
         }
     }
 
+    @Test fun directVideoWaitsForThrottledMetadataThenSavesTheCompleteFile() = runBlocking<Unit> {
+        val path = "/voice-tracks.mp4"
+        AdaptiveDownloadTest().FixtureServer(rateLimitMetadataOn = path).use { server ->
+            val settings = PreferenceManager.getDefaultSharedPreferences(context)
+            val pathKey = context.getString(R.string.download_path_key)
+            val previous = settings.getString(pathKey, null)
+            val directory = File(context.getExternalFilesDir(null), "mp4-throttle-check").apply { mkdirs() }
+            val id = -918262
+            val file = File(directory, "Throttled video.mp4")
+            val original = instrumentation.context.assets.open("adaptive$path").use { it.readBytes() }
+            val link = newExtractorLink("Fixture", "Throttled video", server.origin + path, ExtractorLinkType.VIDEO) {
+                headers = mapOf("X-Fixture-Auth" to "selected")
+            }
+            try {
+                settings.edit().putString(pathKey, directory.absolutePath).commit()
+                val result = VideoDownloadManager.downloadThing(context, link, "Throttled video", "", "mp4",
+                    false, id, {}, parallelConnections = 1)
+                assertTrue("The throttled download did not recover", result.success)
+                val attempts = server.metadataAttempts.toList()
+                assertEquals(2, attempts.size)
+                assertTrue("The retry ignored the server's one-second delay", attempts[1] - attempts[0] >= 1_000)
+                assertArrayEquals(original, file.readBytes())
+                val saved = checkNotNull(VideoDownloadManager.getDownloadFileInfo(context, id))
+                assertEquals(original.size.toLong(), saved.totalBytes)
+                assertEquals(saved.totalBytes, saved.fileLength)
+            } finally {
+                CloudStreamApp.removeKey(VideoDownloadManager.KEY_DOWNLOAD_INFO, id.toString())
+                settings.edit().apply { if (previous == null) remove(pathKey) else putString(pathKey, previous) }.commit()
+                file.delete()
+                directory.delete()
+            }
+        }
+    }
+
     @Test fun oldFilesAreCheckedByContentAndCompletedHlsRecordsUseActualSize() = runBlocking<Unit> {
         AdaptiveDownloadTest().FixtureServer().use { server ->
             val directory = File(context.getExternalFilesDir(null), "saved-media-check").apply { mkdirs() }

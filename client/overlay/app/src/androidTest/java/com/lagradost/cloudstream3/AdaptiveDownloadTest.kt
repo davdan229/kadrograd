@@ -362,9 +362,12 @@ class AdaptiveDownloadTest {
     /** Local HTTP verifies that every manifest/segment uses the provider's request interceptor. */
     internal inner class FixtureServer(private val disconnectOn: String? = null,
         private val retryFailures: Int = 0,
+        private val rateLimitMetadataOn: String? = null,
         private val beforeBody: (String) -> Unit = {}) : AutoCloseable {
         val requests = ConcurrentLinkedQueue<String>()
         val ranges = ConcurrentLinkedQueue<Pair<String, Long>>()
+        val metadataAttempts = ConcurrentLinkedQueue<Long>()
+        private val sentRateLimit = AtomicBoolean(false)
         private val broken = AtomicBoolean(false)
         private val failures = java.util.concurrent.atomic.AtomicInteger(retryFailures)
         private val server = ServerSocket(0)
@@ -384,6 +387,17 @@ class AdaptiveDownloadTest {
                             headers[line.substringBefore(':').lowercase()] = line.substringAfter(':').trim()
                         }
                         requests.add(path)
+                        if (path == rateLimitMetadataOn && request.firstOrNull() == "HEAD") {
+                            metadataAttempts.add(android.os.SystemClock.elapsedRealtime())
+                            if (sentRateLimit.compareAndSet(false, true)) {
+                                it.getOutputStream().apply {
+                                    write(("HTTP/1.1 429 Too Many Requests\r\nRetry-After: 1\r\n" +
+                                        "Content-Length: 9\r\nAccept-Ranges: bytes\r\nConnection: close\r\n\r\n").toByteArray())
+                                    flush()
+                                }
+                                return@use
+                            }
+                        }
                         val bytes = if (headers["x-fixture-auth"] == "selected") {
                             when (path) {
                                 "/russian.vtt" -> "WEBVTT\n\n00:00:00.000 --> 00:01:00.000\nSaved Russian caption\n".toByteArray()
