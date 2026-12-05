@@ -46,18 +46,24 @@ class LiveDownloadTest {
         val movieVoice = arguments.getString("movieVoice")?.takeIf(String::isNotBlank)
         val expectedHeight = arguments.getString("expectedHeight")?.toIntOrNull()
         val expectedDuration = arguments.getString("expectedDurationSeconds")?.takeIf(String::isNotBlank)?.toLong()
+        val expectedAudioTracks = arguments.getString("expectedAudioTracks")?.toIntOrNull() ?: 1
         val keepOnFailure = arguments.getString("keepOnFailure") == "true"
         require(query.isNotBlank()) { "movieQuery is required for the opt-in live transfer" }
         require(expectedDuration == null || expectedDuration in 1L..86_400L) { "Invalid expected duration" }
+        require(expectedAudioTracks in 1..16) { "Invalid expected number of audio tracks" }
         val directory = File(context.getExternalFilesDir(null), "live-download-${System.nanoTime()}").apply { mkdirs() }
         val id = -75184910
         val preferences = PreferenceManager.getDefaultSharedPreferences(context)
         val pathKey = context.getString(R.string.download_path_key)
         val previousPath = preferences.getString(pathKey, null)
+        val extensionSettings = context.getSharedPreferences("kadrograd_settings_v1", 0)
+        val previousCatalog = extensionSettings.getBoolean("unified_catalog", false)
+            .takeIf { extensionSettings.contains("unified_catalog") }
         preferences.edit().putString(pathKey, directory.absolutePath).commit()
         var previousClient: okhttp3.OkHttpClient? = null
         var verified = false
         try {
+            if (sourceName == "Кадроград") extensionSettings.edit().putBoolean("unified_catalog", true).commit()
             context.getSharedPreferences("rebuild_preference", 0).edit().putString("HAS_DONE_SETUP", "true").commit()
             PreferenceManager.getDefaultSharedPreferences(context).edit()
                 .putInt("app_layout_key", 0).putBoolean("auto_update_plugins", false).commit()
@@ -166,8 +172,8 @@ class LiveDownloadTest {
                         }
                         val video = checkNotNull(exo.videoFormat) { "CloudStream could not read the saved video format" }
                         val audioTracks = exo.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
-                        assertEquals(1, audioTracks.sumOf { it.length })
-                        assertTrue("The saved audio track is not selected", audioTracks.single().isTrackSelected(0))
+                        assertEquals(expectedAudioTracks, audioTracks.sumOf { it.length })
+                        assertTrue("The saved audio track is not selected", audioTracks.any { it.isSelected })
                         if (expectedHeight != null) assertEquals(expectedHeight, video.height)
                         Regex("""(\d+)×(\d+)""").find(selected.name)?.destructured?.let { (width, height) ->
                             assertEquals(width.toInt(), video.width)
@@ -202,6 +208,9 @@ class LiveDownloadTest {
             CloudStreamApp.removeKey(VideoDownloadManager.KEY_DOWNLOAD_INFO, id.toString())
             AdaptiveTransferCache.discard(context, id)
             preferences.edit().apply { if (previousPath == null) remove(pathKey) else putString(pathKey, previousPath) }.commit()
+            if (sourceName == "Кадроград") extensionSettings.edit().apply {
+                if (previousCatalog == null) remove("unified_catalog") else putBoolean("unified_catalog", previousCatalog)
+            }.commit()
             if (verified || !keepOnFailure) directory.deleteRecursively()
         }
     }

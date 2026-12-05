@@ -59,6 +59,10 @@ on:
         description: 'Known duration of the selected release in seconds'
         required: false
         type: string
+      expected_audio_tracks:
+        description: 'Saved audio track count for an original multi-track MP4'
+        required: false
+        type: string
       movie_format:
         description: 'Media format for the opt-in transfer'
         required: false
@@ -208,6 +212,7 @@ jobs:
           KADROGRAD_MOVIE_QUALITY: ${{ inputs.movie_quality }}
           KADROGRAD_EXPECTED_HEIGHT: ${{ inputs.expected_height }}
           KADROGRAD_EXPECTED_DURATION_SECONDS: ${{ inputs.expected_duration_seconds }}
+          KADROGRAD_EXPECTED_AUDIO_TRACKS: ${{ inputs.expected_audio_tracks }}
           KADROGRAD_MOVIE_FORMAT: ${{ inputs.movie_format }}
           KADROGRAD_SOURCE_NAME: ${{ inputs.source_name }}
           KADROGRAD_SEASON_NUMBER: ${{ inputs.season_number }}

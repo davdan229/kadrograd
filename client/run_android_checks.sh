@@ -44,6 +44,14 @@ adb logcat -c
 adb logcat -v threadtime '*:W' 'TestRunner:I' 'KadrogradDownloadTest:I' 'KadrogradUhdTest:I' > "$results/logcat.txt" 2>&1 &
 logcat_pid=$!
 status=0
+require_passed_tests() {
+  local output="$1" minimum="$2"
+  awk -v minimum="$minimum" '
+    /^FAILURES!!!/ { failed = 1 }
+    /^OK \([1-9][0-9]* tests?\)\r?$/ { count = substr($2, 2) + 0 }
+    END { exit (failed || count < minimum) }
+  ' "$output" || status=1
+}
 verify_offline_restart() {
   adb shell am force-stop ru.kadrograd.cloudstream
   adb shell cmd connectivity airplane-mode enable
@@ -71,6 +79,7 @@ args = ['am', 'instrument', '-w', '-r', '-e', 'movieQuery', os.environ['KADROGRA
         '-e', 'movieQuality', os.environ.get('KADROGRAD_MOVIE_QUALITY') or '1080',
         '-e', 'expectedHeight', os.environ.get('KADROGRAD_EXPECTED_HEIGHT') or '',
         '-e', 'expectedDurationSeconds', os.environ.get('KADROGRAD_EXPECTED_DURATION_SECONDS') or '',
+        '-e', 'expectedAudioTracks', os.environ.get('KADROGRAD_EXPECTED_AUDIO_TRACKS') or '',
         '-e', 'movieFormat', os.environ.get('KADROGRAD_MOVIE_FORMAT') or 'auto',
         '-e', 'sourceName', os.environ.get('KADROGRAD_SOURCE_NAME') or 'Кадроград · Zona',
         '-e', 'seasonNumber', os.environ.get('KADROGRAD_SEASON_NUMBER') or '',
@@ -111,13 +120,13 @@ fi
 if [ "$check_suite" != all ]; then
   if [ "$check_suite" = ui ]; then
     classes='com.lagradost.cloudstream3.AdaptiveDownloadTest,com.lagradost.cloudstream3.SavedMediaTest,com.lagradost.cloudstream3.KadrogradHomeTest#sourcePickerListsAllBundledSourcesAndKeepsLaterFilterChanges'
-    expected='OK (20 tests)'
+    minimum=21
   else
     classes='com.lagradost.cloudstream3.KadrogradHomeTest#allBundledSourcesHaveAVisibleHeroAndPlayButton'
-    expected='OK (1 test)'
+    minimum=1
   fi
   timeout 300 adb shell am instrument -w -r -e keepOfflineFixture true -e class "$classes" ru.kadrograd.cloudstream.test/androidx.test.runner.AndroidJUnitRunner | tee "$results/selected-instrumentation.txt" || status=1
-  grep -q "$expected" "$results/selected-instrumentation.txt" || status=1
+  require_passed_tests "$results/selected-instrumentation.txt" "$minimum"
   if [ "$check_suite" = ui ] && [ "$status" = 0 ]; then verify_offline_restart; fi
   if [ "$check_suite" = ui ] && [ "$status" = 0 ]; then verify_crash_recovery; fi
   if [ "$check_suite" = ui ] && [ -n "${KADROGRAD_MOVIE_QUERY:-}" ]; then verify_live_transfer; fi
@@ -137,8 +146,7 @@ if [ "$check_suite" != all ]; then
   exit "$status"
 fi
 timeout 300 adb shell am instrument -w -r -e keepOfflineFixture true -e class 'com.lagradost.cloudstream3.AdaptiveDownloadTest,com.lagradost.cloudstream3.SavedMediaTest' ru.kadrograd.cloudstream.test/androidx.test.runner.AndroidJUnitRunner | tee "$results/instrumentation.txt" || status=1
-grep -q 'OK (19 tests)' "$results/instrumentation.txt" || status=1
-if grep -q 'FAILURES!!!' "$results/instrumentation.txt"; then status=1; fi
+require_passed_tests "$results/instrumentation.txt" 20
 if [ "$status" = 0 ]; then verify_offline_restart; fi
 if [ "$status" = 0 ]; then verify_crash_recovery; fi
 adb shell am instrument -w -r -e class com.lagradost.cloudstream3.KadrogradHomeTest ru.kadrograd.cloudstream.test/androidx.test.runner.AndroidJUnitRunner | tee "$results/home-instrumentation.txt" || status=1
@@ -147,6 +155,5 @@ if ! adb pull /sdcard/Android/data/ru.kadrograd.cloudstream/files/android-checks
     adb pull /sdcard/Android/data/ru.kadrograd.cloudstream/files/android-checks "$results/" || true
   fi
 fi
-grep -q 'OK (2 tests)' "$results/home-instrumentation.txt" || status=1
-if grep -q 'FAILURES!!!' "$results/home-instrumentation.txt"; then status=1; fi
+require_passed_tests "$results/home-instrumentation.txt" 2
 exit "$status"
