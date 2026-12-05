@@ -136,6 +136,19 @@ class ZonaContractTest {
         assertEquals("Менталсит",requests.first().url.pathSegments.last())
         assertTrue(requests.size <= 4)
     }
+
+    @Test fun aSpecialInSearchDoesNotStopFindingTheExactSeries() = runBlocking {
+        reply = { req ->
+            val cards = when (req.url.pathSegments.last()) {
+                "Леди Баг и Супер-Кот" -> """<a title="Леди Баг и Супер-Кот: Спецвыпуск" href="/movies/special"><img></a>"""
+                "леди баг и супер кот" -> """<a title="Леди Баг и Супер-Кот" href="/tvseries/show"><img></a>"""
+                else -> ""
+            }
+            200 to "<title>Результаты поиска по запросу</title>$cards"
+        }
+        val cards = provider.search("Леди Баг и Супер-Кот")
+        assertEquals(listOf("$base/tvseries/show", "$base/movies/special"), cards.map { it.url })
+    }
     @Test fun allPublishedSeasonsUseExactSeasonAndEpisodeNumbers() = runBlocking {
         setup()
         val loaded = provider.load("$base/tvseries/mentalist-2008") as TvSeriesLoadResponse
@@ -148,6 +161,26 @@ class ZonaContractTest {
         assertEquals("Серия 2", loaded.episodes[1].name)
         assertTrue(requests.any { it.url.queryParameter("season") == "7" })
         assertFalse(loaded.episodes.any { it.data.contains("signature") })
+    }
+
+    @Test fun anUnavailableSeasonDoesNotHideTheOtherSeasons() = runBlocking {
+        setup()
+        val existing = reply
+        var seasonTwo: Pair<Int, String> = 403 to ""
+        reply = { req ->
+            if (req.url.encodedPath != "/api/series/mentalist-2008") existing(req) else when (req.url.queryParameter("season")) {
+                null -> 200 to details().replace("""{"part":7""", """{"part":2,"episode_count":1},{"part":7""")
+                "2" -> seasonTwo
+                else -> existing(req)
+            }
+        }
+        val url = "$base/tvseries/mentalist-2008"
+        fun numbers(series: LoadResponse) = (series as TvSeriesLoadResponse).episodes.map { it.season to it.episode }
+        assertEquals(listOf(1 to 1, 1 to 2, 7 to 13), numbers(provider.load(url)))
+        seasonTwo = 200 to details(2, kp = 99)
+        assertEquals(listOf(1 to 1, 1 to 2, 7 to 13), numbers(provider.load(url)))
+        seasonTwo = 200 to details(2)
+        assertEquals(listOf(1 to 1, 1 to 2, 2 to 1, 7 to 13), numbers(provider.load(url)))
     }
     @Test fun unavailableSearchPageFallsBackToPublishedSuggestionsButAccessDenialDoesNot() = runBlocking {
         var status = 502

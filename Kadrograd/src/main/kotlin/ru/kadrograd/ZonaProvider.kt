@@ -2,6 +2,7 @@ package ru.kadrograd
 
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.lagradost.cloudstream3.*
+import com.lagradost.cloudstream3.Episode as CloudStreamEpisode
 import com.lagradost.cloudstream3.utils.AppUtils.toJson
 import com.lagradost.cloudstream3.utils.AppUtils.tryParseJson
 import com.lagradost.cloudstream3.utils.ExtractorLink
@@ -173,8 +174,8 @@ class ZonaProvider(baseUrl: String) : QualityProvider() {
         val results = searchOnce(input)
         val title = TitleSearch.normalize(input)
         if (results.any {
-            val found = TitleSearch.normalize(it.name)
-            found == title || found.startsWith("$title ") || title.startsWith("$found ")
+            val name = TitleSearch.normalize(it.name)
+            name == title || title.startsWith("$name ")
         }) {
             return results.sortedByDescending { TitleSearch.normalize(it.name) == title }
         }
@@ -311,25 +312,34 @@ class ZonaProvider(baseUrl: String) : QualityProvider() {
         }
         val seasons = title.seasons.filter { !it.banned && it.part > 0 && it.count > 0 }.sortedBy { it.part }
         if (seasons.isEmpty() || seasons.size > 100) error("доступных сезонов нет")
-        val episodes = withTimeoutOrNull(30_000) {
+        val episodes = java.util.concurrent.ConcurrentLinkedQueue<CloudStreamEpisode>()
+        val completed = withTimeoutOrNull(30_000) {
             coroutineScope {
                 val limit = Semaphore(3)
-                seasons.map { season -> async {
+                seasons.distinctBy { it.part }.map { season -> launch {
                     limit.withPermit {
-                        val data = if (season.part == 1) title else details(true, slug, season.part)
-                        data.episodes.filter { !it.banned && it.part > 0 }.map { episode ->
+                        val data = try { if (season.part == 1) title else details(true, slug, season.part) }
+                        catch (_: ErrorLoadingException) { return@withPermit }
+                        if (data.kpId != title.kpId) return@withPermit
+                        val published = data.episodes.filter { !it.banned && it.part > 0 }.map { episode ->
                             newEpisode(PlaybackRef(ref, title.kpId!!, season.part, episode.part).toJson(), {
                                 name = episode.title?.takeIf(String::isNotBlank) ?: "Серия ${episode.part}"
                                 this.season = season.part; this.episode = episode.part
                                 posterUrl = episode.cover?.takeIf(String::isNotBlank)
                             }, fix = false)
                         }
+                        episodes.addAll(published)
                     }
-                } }.awaitAll().flatten()
+                } }.joinAll()
             }
-        } ?: error("сезоны не загрузились вовремя; попробуйте открыть карточку ещё раз")
-        if (episodes.isEmpty()) error("сайт не опубликовал доступных серий")
-        return newTvSeriesLoadResponse(title.title, ref, kind, episodes.distinctBy { it.season to it.episode }) {
+            true
+        } ?: false
+        if (episodes.isEmpty()) {
+            if (!completed) error("сезоны не загрузились вовремя; попробуйте открыть карточку ещё раз")
+            error("доступные серии не загрузились")
+        }
+        val ordered = episodes.distinctBy { it.season to it.episode }.sortedWith(compareBy({ it.season }, { it.episode }))
+        return newTvSeriesLoadResponse(title.title, ref, kind, ordered) {
             applyDetails(title, poster)
         }
     }
