@@ -30,7 +30,7 @@ internal class LadybugProvider(baseUrl: String = "https://ledybag.website") : Qu
     private val seriesPoster = "https://miraculous.quest/img/posters/s1.jpg"
     private val episodePath = Regex("""/ep/s([1-9]\d?)/e([1-9]\d?)/""")
     private val placeholder = Regex("""S\d+E\d+_Название""", RegexOption.IGNORE_CASE)
-    private val voiceFile = Regex("""\{([^{}\r\n]{1,100})}\s*(https?://[^;\s]+)""")
+    private val voiceFile = Regex("""\{([^{}\r\n]{1,100})\}\s*(https?://[^;\s]+)""")
     private val resolution = Regex("""RESOLUTION=(\d{2,5})x(\d{2,5})(?:,|$)""")
     private val mediaHosts = setOf("miraculous.cfd", "kinescope.io", "s3.ru1.storage.beget.cloud", "1a-1791.com")
     private val userAgent = mapOf("User-Agent" to "Mozilla/5.0 (Android 13; Mobile) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36")
