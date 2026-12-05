@@ -198,7 +198,12 @@ class AdaptiveDownloadTest {
                                 floatArrayOf(location[0] + view.width * 0.5f, location[1] + view.height * 0.3f)
                             }, Press.FINGER))
                         }
-                        onView(withId(R.id.player_sources_btt)).perform(click())
+                        offline.onActivity {
+                            val button = checkNotNull(it.findViewById<View>(R.id.player_sources_btt))
+                            // The controls bar scrolls horizontally on narrow screens.
+                            button.requestRectangleOnScreen(android.graphics.Rect(0, 0, button.width, button.height), true)
+                        }
+                        onView(allOf(withId(R.id.player_sources_btt), isDisplayed())).perform(click())
                         onView(allOf(withText(containsString(label)), isDisplayed())).inRoot(isDialog()).perform(click())
                         onView(withId(R.id.apply_btt)).inRoot(isDialog()).perform(click())
                         withTimeout(12_000) {
