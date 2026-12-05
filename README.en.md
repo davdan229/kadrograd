@@ -48,7 +48,6 @@ Open **Search** and enable the sources you want in its filter. Stream options ap
 | --- | --- |
 | **Zona** | Movies, series, animation, and anime. Includes a 4K row. Supported streams can be downloaded with the Kadrograd APK. |
 | **AniLibria and AnimeVost** | Anime. Downloads also work in standard CloudStream when the provider offers a suitable stream. |
-| **Kadrograd · Ladybug** | The animated series can be found by its Russian or English title. When the unified catalog is enabled, its title page appears under **Кадроград**. |
 | **Mosfilm** | Films and multipart editions published by the studio, available in the unified catalog. |
 | **KinoVibe, HDRezka, Filmix** | Optional sources, disabled by default. |
 
