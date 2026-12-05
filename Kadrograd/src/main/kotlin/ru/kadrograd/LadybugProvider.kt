@@ -32,7 +32,7 @@ internal class LadybugProvider(baseUrl: String = "https://ledybag.website") : Qu
     private val placeholder = Regex("""S\d+E\d+_Название""", RegexOption.IGNORE_CASE)
     private val voiceFile = Regex("""\{([^{}\r\n]{1,100})}\s*(https?://[^;\s]+)""")
     private val resolution = Regex("""RESOLUTION=(\d{2,5})x(\d{2,5})(?:,|$)""")
-    private val mediaHosts = setOf("miraculous.cfd", "kinescope.io", "s3.ru1.storage.beget.cloud")
+    private val mediaHosts = setOf("miraculous.cfd", "kinescope.io", "s3.ru1.storage.beget.cloud", "1a-1791.com")
     private val userAgent = mapOf("User-Agent" to "Mozilla/5.0 (Android 13; Mobile) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36")
 
     private data class EpisodeInfo(val season: Int, val episode: Int, val url: String, val title: String, val poster: String?) {
@@ -117,7 +117,11 @@ internal class LadybugProvider(baseUrl: String = "https://ledybag.website") : Qu
             })
         }
         players.flatMap { StreamTools.labeledUrls(it.subtitle.orEmpty()) }.distinct().filter { mediaUrl(it.url) != null }
-            .forEach { subtitleCallback(SubtitleFile(it.label, it.url)) }
+            .forEach { subtitle ->
+                subtitleCallback(newSubtitleFile(subtitle.label, subtitle.url) {
+                    headers = userAgent + ("Referer" to episode.url)
+                })
+            }
         true
     }
 
@@ -150,13 +154,13 @@ internal class LadybugProvider(baseUrl: String = "https://ledybag.website") : Qu
         }.take(18).toList()
     }.distinct()
 
-    private suspend fun hasPublishedMedia(episode: EpisodeInfo): Boolean {
-        val candidates = voices(playlist(episode))
-        val direct = candidates.firstOrNull { URI(it.url).path.endsWith(".mp4", true) }
-        if (direct != null && mp4(direct.url, episode.url) != null) return true
-        val hls = candidates.firstOrNull { URI(it.url).path.endsWith(".m3u8", true) } ?: return false
-        return hlsVariants(hls.url, episode.url).firstOrNull()?.let { fullHls(it.url, episode.url) } == true
-    }
+    private suspend fun hasPublishedMedia(episode: EpisodeInfo): Boolean = withTimeoutOrNull(12_000) {
+        val (files, streams) = voices(playlist(episode)).partition { URI(it.url).path.endsWith(".mp4", true) }
+        files.take(3).any { mp4(it.url, episode.url) != null } ||
+            streams.take(3).any { voice ->
+                hlsVariants(voice.url, episode.url).take(2).any { fullHls(it.url, episode.url) }
+            }
+    } == true
 
     private suspend fun mp4(url: String, referer: String): Rendition? {
         val file = SourceHttp.probeMp4(url, referer, userAgent, timeoutSeconds = 6, metadataLimit = 2 * 1024 * 1024) ?: return null

@@ -27,7 +27,7 @@ class LadybugContractTest {
                 override fun dispatch(request: RecordedRequest): MockResponse = when (request.url.encodedPath) {
                     "/ep/" -> reply(episodes.joinToString("") { (path, title) -> """<a href="$base$path"><h2>$title</h2></a>""" })
                     "/php/get-playlists.php" -> when (request.url.queryParameter("ep")) {
-                        "701" -> reply("""[{"file":"{Первая студия}$base/1080.mp4;{Вторая студия}$base/720.mp4",
+                        "701" -> reply("""[{"file":"{Первая студия}$base/trailer.mp4;{Первая студия}$base/1080.mp4;{Вторая студия}$base/720.mp4",
                             "subtitle":"[Русские]$base/subs.vtt"},{"file":"{Первая студия}$base/master.m3u8","subtitle":null}]""")
                         "702" -> reply("""[{"file":"{Дубляж}$base/trailer.mp4"}]""")
                         else -> MockResponse(code = 404)
@@ -55,6 +55,7 @@ class LadybugContractTest {
             assertTrue(links.first().name.startsWith("Первая студия"))
             assertTrue(links[1].name.startsWith("Вторая студия"))
             assertEquals("Русские", subtitles.single().lang)
+            assertEquals("$base/ep/s7/e1/", subtitles.single().headers?.get("Referer"))
         }
     }
 }
