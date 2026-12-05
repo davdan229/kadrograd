@@ -2,7 +2,7 @@
 
 Приложение на основе CloudStream 4.8.0 со встроенным расширением Кадроград и загрузчиком DASH и HLS с отдельным звуком. Сборка сохраняет название и интерфейс CloudStream. У неё собственный идентификатор `ru.kadrograd.cloudstream`, поэтому её можно установить рядом с официальным приложением.
 
-В APK 1.0.0-beta.7 встроено расширение Кадроград 1.1.3. Установка клиента поверх beta.6 с сохранением данных проверена на Android 13. [Скачать APK](https://github.com/davdan229/kadrograd/releases/tag/client-v1.0.0-beta.7) · [Проверки выпуска](https://github.com/davdan229/kadrograd/actions/runs/47491094385)
+В APK 1.0.0-beta.8 встроено расширение Кадроград 1.2.0. Установка клиента поверх beta.7 с сохранением данных проверена на Android 13. [Скачать APK](https://github.com/davdan229/kadrograd/releases/tag/client-v1.0.0-beta.8) · [Проверки выпуска](https://github.com/davdan229/kadrograd/actions/runs/47497839286)
 
 ## Скачивание и офлайн-просмотр
 
