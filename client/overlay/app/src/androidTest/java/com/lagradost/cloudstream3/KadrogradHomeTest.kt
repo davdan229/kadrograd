@@ -71,6 +71,12 @@ class KadrogradHomeTest {
                 withTimeout(60_000) {
                     while (getApiFromNameNull("Кадроград · AnimeVost") == null) delay(100)
                 }
+                val ladybug = checkNotNull(getApiFromNameNull("Кадроград · Леди Баг"))
+                for (title in listOf("Леди Баг и Супер-Кот", "Miraculous: Tales of Ladybug & Cat Noir")) {
+                    val match = ladybug.search(title).orEmpty().single()
+                    assertEquals(TvType.Cartoon, match.type)
+                    assertEquals("https://ledybag.website/ep/", match.url)
+                }
                 for (name in listOf("Кадроград · AnimeVost", "Кадроград · AniLibria", "Кадроград · Zona")) {
                     onView(allOf(withId(R.id.home_api_fab), isDisplayed())).perform(click())
                     onData(allOf(instanceOf(String::class.java), containsString(name)))

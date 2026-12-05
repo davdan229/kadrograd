@@ -79,6 +79,31 @@ class ZonaContractTest {
         assertEquals(base, provider.mainUrl)
         assertFalse(provider.hasDownloadSupport)
     }
+    @Test fun unavailableCatalogApiUsesTheSameGenreAndPageFromTheWebsite() = runBlocking {
+        reply = { request -> when (request.url.encodedPath) {
+            "/api/movies/filter", "/api/series" -> 403 to ""
+            "/movies/filter/genre-multfilm" -> {
+                val items = """[{"slug":"animation","title":"Мультфильм","year":1994},
+                    {"slug":"trailer","title":"Трейлер","is_trailer":true}]"""
+                val state = """{"entities":$items,"filters":{"genre":"multfilm"},"initialPage":2}"""
+                val packed = listOf(1, "19:$state").toJson()
+                200 to "<html><script>self.__next_f.push($packed)</script></html>"
+            }
+            "/tvseries" -> {
+                val state = """{"entities":[{"slug":"series","title":"Сериал"}],"initialPage":1}"""
+                val packed = listOf(1, "21:$state").toJson()
+                200 to "<html><script>self.__next_f.push($packed)</script></html>"
+            }
+            else -> 404 to ""
+        } }
+        val animation = provider.getMainPage(2, MainPageRequest("Мультфильмы", "movies/filter?genre=multfilm", false))
+        assertEquals("$base/movies/animation", animation.items.single().list.single().url)
+        assertEquals(TvType.Cartoon, animation.items.single().list.single().type)
+        assertFalse(animation.hasNext)
+        assertEquals("2", requests.last().url.queryParameter("page"))
+        val series = provider.getMainPage(1, MainPageRequest("Сериалы", "series", false))
+        assertEquals("$base/tvseries/series", series.items.single().list.single().url)
+    }
     @Test fun fourKRowShowsOnlyVerifiedMoviesFromThisCatalog() = runBlocking {
         val uhd = listOf(ZonaTracks.Variant(3840, 2160))
         provider.badges.observe("$base/movies/film", uhd)

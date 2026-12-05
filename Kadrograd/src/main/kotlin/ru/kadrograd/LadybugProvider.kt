@@ -31,6 +31,15 @@ internal class LadybugProvider(
     override val supportedTypes = setOf(TvType.Cartoon)
 
     private val seriesTitle = "Леди Баг и Супер-Кот"
+    private val normalizedTitle = TitleSearch.normalize(seriesTitle)
+    private val seriesAliases = setOf(
+        normalizedTitle, "ледибаг и супер кот", "леди баг и кот нуар", "ледибаг и кот нуар",
+        "miraculous", "ladybug", "miraculous ladybug", "ladybug and cat noir", "ladybug cat noir",
+        "miraculous tales of ladybug cat noir", "miraculous tales of ladybug and cat noir",
+        "miraculous les aventures de ladybug et chat noir",
+    )
+    private val seriesPrefix = Regex("^(?:мультсериал|сериал|cartoon|series) ")
+    private val seriesSuffix = Regex(" (?:мультсериал|сериал|cartoon|series|2015|[1-9]\\d? сезон|season [1-9]\\d?)$")
     private val seriesUrl get() = "$mainUrl/ep/"
     private val seriesPoster = "https://miraculous.quest/img/posters/s1.jpg"
     private val episodePath = Regex("""/ep/s([1-9]\d?)/e([1-9]\d?)/""")
@@ -39,6 +48,8 @@ internal class LadybugProvider(
     private val resolution = Regex("""RESOLUTION=(\d{2,5})x(\d{2,5})(?:,|$)""")
     private val mediaHosts = setOf("miraculous.cfd", "kinescope.io", "s3.ru1.storage.beget.cloud", "1a-1791.com")
     private val userAgent = mapOf("User-Agent" to "Mozilla/5.0 (Android 13; Mobile) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36")
+    private val studio = LadybugStudio().takeIf { baseUrl == "https://ledybag.website" }
+    @Volatile private var episodeTitles: Map<String, String> = emptyMap()
 
     private data class EpisodeInfo(val season: Int, val episode: Int, val url: String, val title: String, val poster: String?) {
         val playlistId get() = season * 100 + episode
@@ -52,11 +63,10 @@ internal class LadybugProvider(
     private data class Playlist(val referer: String, val players: List<Player>, val voices: List<Voice>)
 
     override suspend fun search(query: String): List<SearchResponse> {
-        val title = TitleSearch.normalize(seriesTitle)
-        val input = TitleSearch.normalize(query)
-        val aliases = setOf("miraculous", "ladybug", "miraculous tales of ladybug cat noir", "леди баг и кот нуар")
-        if (input.length < 4 || (input != title && !title.startsWith("$input ") && input !in aliases &&
-                TitleSearch.distance(input, title) == null && !input.matches(Regex("$title \\d+ сезон")))) return emptyList()
+        val input = seriesSuffix.replace(seriesPrefix.replace(TitleSearch.normalize(query), ""), "")
+        if (input.length < 4 || (!normalizedTitle.startsWith("$input ") && seriesAliases.none {
+                it == input || TitleSearch.distance(input, it) != null
+            })) return emptyList()
         return listOf(newMovieSearchResponse(seriesTitle, seriesUrl, TvType.Cartoon) {
             year = 2015
             posterUrl = seriesPoster
@@ -81,6 +91,7 @@ internal class LadybugProvider(
         val published = episodes.filter { it.season < lastSeason } + episodes.filter { it.season == lastSeason }.map { episode ->
             async { limit.withPermit { episode.takeIf { hasPublishedMedia(episode) } } }
         }.awaitAll().filterNotNull()
+        episodeTitles = published.associate { it.url to it.title }
         val result = published.sortedWith(compareBy({ it.season }, { it.episode })).map { episode ->
             newEpisode(episode.url, {
                 this.name = episode.title
@@ -100,8 +111,16 @@ internal class LadybugProvider(
         callback: (ExtractorLink) -> Unit): Boolean = coroutineScope {
         val started = TimeSource.Monotonic.markNow()
         val episode = episodeInfo(data) ?: return@coroutineScope false
+        val studioLinks = studio?.let { provider ->
+            async {
+                withTimeoutOrNull(24_000) {
+                    val title = episodeTitles[data] ?: readText(data, referer = data, limit = 1_000_000, timeoutSeconds = 4)
+                        ?.let { Jsoup.parse(it, data).selectFirst("h1")?.text() }
+                    title?.let { provider.load(episode.season, episode.episode, it, name) }
+                }
+            }
+        }
         val playlists = playlists(episode)
-        if (playlists.isEmpty()) unavailable("не удалось получить список озвучек")
         val candidates = voiceReferers(playlists)
         val limit = Semaphore(6)
         val found = java.util.concurrent.ConcurrentLinkedQueue<LocatedRendition>()
@@ -127,7 +146,8 @@ internal class LadybugProvider(
                 }
             }
         }
-        if (found.isEmpty()) unavailable("не удалось подтвердить полную серию")
+        val studioResult = studioLinks?.await()
+        if (found.isEmpty() && studioResult == null) unavailable("не удалось подтвердить полную серию")
         val priority = candidates.keys.withIndex().associate { it.value to it.index }
         found.sortedWith(compareBy({ priority.getValue(it.voice) }, { -it.rendition.dimensions.playbackQuality }))
             .distinctBy { (voice, rendition) -> Triple(voice.name, rendition.dimensions, rendition.format) }
@@ -151,8 +171,12 @@ internal class LadybugProvider(
                     headers = userAgent + ("Referer" to referer)
                 })
             }
+        studioResult?.first?.forEach(callback)
+        studioResult?.second?.forEach(subtitleCallback)
         true
     }
+
+    override fun getVideoInterceptor(extractorLink: ExtractorLink) = studio?.interceptor(extractorLink)
 
     private fun episodeInfo(url: String, title: String = "", poster: String? = null): EpisodeInfo? {
         val uri = runCatching { URI(url) }.getOrNull() ?: return null

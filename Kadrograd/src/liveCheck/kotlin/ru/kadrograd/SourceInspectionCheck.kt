@@ -48,6 +48,7 @@ class SourceInspectionCheck {
             "Select up to 15 season:episode pairs per pass"
         }
         val failures = mutableListOf<String>()
+        val verifyStudioDash = api is LadybugProvider && System.getenv("KADROGRAD_VERIFY_STUDIO_DASH") == "1"
         for (pair in requested) {
             val episode = episodes.firstOrNull { key(it) == pair }
             if (episode == null) {
@@ -60,6 +61,27 @@ class SourceInspectionCheck {
                 val choices = links.map { it.quality to it.name }.distinct().sortedByDescending { it.first }
                 println("Episode $pair: $choices")
                 if (choices.isEmpty()) failures += "$pair: no available streams"
+                if (verifyStudioDash) {
+                    val link = links.singleOrNull { it.quality == 1080 && it.type == ExtractorLinkType.DASH &&
+                        it.name.startsWith("TheDoctor Team · ") } ?: error("No Full HD TheDoctor Team DASH stream")
+                    val interceptor = api.getVideoInterceptor(link) ?: error("No DASH track selector")
+                    val client = SourceHttp.client().newBuilder().addInterceptor(interceptor)
+                        .callTimeout(10, java.util.concurrent.TimeUnit.SECONDS).build()
+                    val manifest = withContext(Dispatchers.IO) {
+                        val request = Request.Builder().url(link.url).header("Referer", link.referer).apply {
+                            link.headers.forEach { (key, value) -> header(key, value) }
+                        }.build()
+                        client.newCall(request).execute().use { response ->
+                            check(response.isSuccessful) { "DASH manifest returned HTTP ${response.code}" }
+                            ZonaTracks.manifest(response.body.string())
+                        }
+                    }
+                    check(ZonaTracks.variants(manifest) == listOf(ZonaTracks.Variant(1920, 1080)))
+                    val audio = manifest.getElementsByTag("AdaptationSet").single { it.attr("contentType") == "audio" }
+                    check(audio.getElementsByTag("Label").single().text() == "TheDoctor Team")
+                    check(audio.getElementsByTag("Representation").size == 1)
+                    println("Studio DASH $pair: one 1920x1080 video and the selected Russian dub")
+                }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {

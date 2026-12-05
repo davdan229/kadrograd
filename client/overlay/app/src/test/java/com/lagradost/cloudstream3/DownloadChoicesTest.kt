@@ -79,7 +79,7 @@ class DownloadChoicesTest {
         assertNull(DownloadChoices.resumeIndex(previous, 1, listOf(newMirror, backup)))
     }
 
-    @Test fun namedCartoonTracksKeepTheSameSelectionAcrossMp4AndHls() = runBlocking {
+    @Test fun namedCartoonTracksKeepTheSameSelectionAcrossFormats() = runBlocking {
         suspend fun offer(type: ExtractorLinkType, voice: String) = newExtractorLink(
             "Кадроград · Леди Баг", "$voice · 1920×1080", "https://cdn.example/$type/$voice", type,
         ) {
@@ -91,9 +91,11 @@ class DownloadChoicesTest {
         }
         val mp4 = offer(ExtractorLinkType.VIDEO, "Юпикс")
         val hls = offer(ExtractorLinkType.M3U8, "Юпикс")
+        val dash = offer(ExtractorLinkType.DASH, "Юпикс")
         val original = offer(ExtractorLinkType.M3U8, "Французская")
         assertEquals(DownloadChoices.batchChoice(mp4), DownloadChoices.batchChoice(hls))
-        assertEquals(listOf(mp4, hls), DownloadChoices.mirrors(mp4, listOf(original, hls)))
+        assertEquals(DownloadChoices.batchChoice(mp4), DownloadChoices.batchChoice(dash))
+        assertEquals(listOf(mp4, hls, dash), DownloadChoices.mirrors(mp4, listOf(original, hls, dash)))
     }
 
     @Test fun oldZonaQueueMatchesAfterUnverifiedResolutionTagIsRemoved() = runBlocking {

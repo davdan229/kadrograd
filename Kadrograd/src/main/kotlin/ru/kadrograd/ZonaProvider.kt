@@ -1,6 +1,7 @@
 package ru.kadrograd
 
 import com.fasterxml.jackson.annotation.JsonProperty
+import com.fasterxml.jackson.databind.JsonNode
 import com.lagradost.cloudstream3.*
 import com.lagradost.cloudstream3.Episode as CloudStreamEpisode
 import com.lagradost.cloudstream3.utils.AppUtils.toJson
@@ -164,10 +165,48 @@ class ZonaProvider(baseUrl: String) : QualityProvider() {
             return newHomePageResponse(request.name, cards, hasNext = start + slugs.size < current.size)
         }
         val url = "$mainUrl/api/${request.data}${if ('?' in request.data) '&' else '?'}page=$page"
-        val result = json<Catalog>(url)
+        val result = try { json<Catalog>(url) }
+        catch (failure: ErrorLoadingException) {
+            publicCatalog(page, request.data) ?: throw failure
+        }
         return newHomePageResponse(request.name, result.data.mapNotNull { card(it, request.data.startsWith("series"), request.data) },
             hasNext = !result.links?.next.isNullOrBlank())
     }
+
+    private suspend fun publicCatalog(page: Int, section: String): Catalog? {
+        val path = if (section.startsWith("series")) "/tvseries" else "/movies"
+        val genre = section.substringAfter("genre=", "").takeIf(String::isNotBlank)
+        val url = "$mainUrl$path" + (genre?.let { "/filter/genre-$it" } ?: "") + "?page=$page"
+        val html = try {
+            SourceHttp.readEndpoint(url, headers + mapOf("Referer" to "$mainUrl/", "Accept" to "text/html",
+                "Accept-Encoding" to "identity"), 7) { raw ->
+                val source = raw.body.source()
+                if (source.request(900_001)) throw java.io.IOException("Catalog page too large")
+                source.readUtf8()
+            }
+        } catch (_: java.io.IOException) { return null }
+        val payload = org.jsoup.Jsoup.parse(html).select("script:not([src])").mapNotNull { script ->
+            val text = script.data().trim()
+            val start = "self.__next_f.push("
+            if (!text.startsWith(start)) return@mapNotNull null
+            val chunk = tryParseJson<JsonNode>(text.removePrefix(start).removeSuffix(";").removeSuffix(")"))
+            chunk?.takeIf { it.isArray && it[0]?.asInt() == 1 }?.get(1)?.takeIf(JsonNode::isTextual)?.asText()
+        }.joinToString("")
+        val marker = """{"entities":["""
+        val start = payload.indexOf(marker)
+        if (start < 0) return null
+        val literal = runCatching { ZonaTracks.literal(payload, start) }.getOrNull() ?: return null
+        val state = tryParseJson<WebCatalog>(literal)?.takeIf { it.initialPage == page } ?: return null
+        if (genre != null && state.filters?.get("genre")?.asText() != genre) return null
+        val next = url.takeIf { state.entities.size >= 60 }
+        return Catalog(state.entities, Links(next))
+    }
+
+    private data class WebCatalog(
+        @JsonProperty("entities") val entities: List<Title>,
+        @JsonProperty("initialPage") val initialPage: Int,
+        @JsonProperty("filters") val filters: JsonNode?,
+    )
     override suspend fun search(query: String): List<SearchResponse> {
         val input = query.trim()
         if (input.isBlank()) return emptyList()

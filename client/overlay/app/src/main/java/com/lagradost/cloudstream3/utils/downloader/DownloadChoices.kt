@@ -20,7 +20,7 @@ internal object DownloadChoices {
         val supported = when (kind) {
             "zona-dash-v1" -> link.type == ExtractorLinkType.DASH
             "zona-hls-v1" -> link.type == ExtractorLinkType.M3U8
-            "ladybug-rendition-v1" -> link.type == ExtractorLinkType.VIDEO || link.type == ExtractorLinkType.M3U8
+            "ladybug-rendition-v1" -> link.type in setOf(ExtractorLinkType.VIDEO, ExtractorLinkType.M3U8, ExtractorLinkType.DASH)
             else -> false
         }
         if (!supported) return@runCatching null

@@ -15,6 +15,17 @@ import org.junit.Test
 import java.util.concurrent.atomic.AtomicInteger
 
 class LadybugContractTest {
+    @Test fun russianAndEnglishSearchesOpenTheSameCartoonSeries() = runBlocking {
+        val provider = LadybugProvider()
+        val canonical = provider.search("Леди Баг и Супер-Кот").single()
+        for (query in listOf("мультсериал Леди Баг и Супер-Кот", "Ледибаг и Кот Нуар", "Леди Баг сериал",
+            "Miraculous Ladybug", "Ladybug and Cat Noir", "Miraculous: Tales of Ladybug & Cat Noir",
+            "Miraculous: Tales of Ladybug and Cat Noir season 7", "Леди Баг и Супер-Кот 2015")) {
+            assertEquals(query, canonical.url, provider.search(query).single().url)
+        }
+        assertTrue(provider.search("Леди Баг и Супер-Кот: Пробуждение силы").isEmpty())
+    }
+
     @Test fun combinesVoicesFromAllPlaylistsAndExcludesTheUpcomingTrailer() = runBlocking {
         MockWebServer().use { server ->
             server.start()

@@ -10,8 +10,8 @@ Movies, series, animation, and anime from Russian-language catalogs in CloudStre
 
 | What to install | When to choose it | Release |
 | --- | --- | --- |
-| **Kadrograd extension** | You already use CloudStream and want the catalogs, search, and playback. | [Kadrograd 1.2.0 extension (.cs3)](https://github.com/davdan229/kadrograd/releases/tag/v1.2.0) |
-| **CloudStream for Kadrograd** | You want the built-in extension and a choice of quality and audio when downloading. | [CloudStream 1.0.0-beta.8 APK](https://github.com/davdan229/kadrograd/releases/tag/client-v1.0.0-beta.8) |
+| **Kadrograd extension** | You already use CloudStream and want the catalogs, search, and playback. | [Kadrograd 1.2.1 extension (.cs3)](https://github.com/davdan229/kadrograd/releases/tag/v1.2.1) |
+| **CloudStream for Kadrograd** | You want the built-in extension and a choice of quality and audio when downloading. | [CloudStream 1.0.0-beta.9 APK](https://github.com/davdan229/kadrograd/releases/tag/client-v1.0.0-beta.9) |
 
 ### Extension for standard CloudStream
 
@@ -28,7 +28,7 @@ Movies, series, animation, and anime from Russian-language catalogs in CloudStre
 
 ### CloudStream with the bundled extension
 
-1. Download and open [CloudStream-Kadrograd-1.0.0-beta.8.apk](https://github.com/davdan229/kadrograd/releases/download/client-v1.0.0-beta.8/CloudStream-Kadrograd-1.0.0-beta.8.apk).
+1. Download and open [CloudStream-Kadrograd-1.0.0-beta.9.apk](https://github.com/davdan229/kadrograd/releases/download/client-v1.0.0-beta.9/CloudStream-Kadrograd-1.0.0-beta.9.apk).
 2. Open the app and select a Kadrograd source on the home screen.
 3. To update the client, install the new Kadrograd APK over the previous one. The beta.7 to beta.8 upgrade was tested on Android 13 with app data preserved.
 
@@ -50,6 +50,7 @@ Open **Search** and enable the sources you want in its filter. Stream options ap
 | --- | --- |
 | **Zona** | Movies, series, animation, and anime. Includes a 4K row. Supported streams can be downloaded with the Kadrograd APK. |
 | **AniLibria and AnimeVost** | Anime. Downloads also work in standard CloudStream when the provider offers a suitable stream. |
+| **Kadrograd · Ladybug** | The animated series can be found by its Russian or English title. When the unified catalog is enabled, its title page appears under **Кадроград**. |
 | **Mosfilm** | Films and multipart editions published by the studio, available in the unified catalog. |
 | **KinoVibe, HDRezka, Filmix** | Optional sources, disabled by default. |
 

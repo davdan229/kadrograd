@@ -47,6 +47,7 @@ class KadrogradPlugin : Plugin() {
         registerMainAPI(libria)
         registerMainAPI(vost)
         if (prefs.getBoolean("unified_catalog", false)) registerMainAPI(catalog)
+        else registerMainAPI(ladybug)
 
         openSettings = {
             val padding = (20 * context.resources.displayMetrics.density).toInt()
