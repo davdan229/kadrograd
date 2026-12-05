@@ -38,7 +38,9 @@ internal class LadybugProvider(baseUrl: String = "https://ledybag.website") : Qu
     private data class EpisodeInfo(val season: Int, val episode: Int, val url: String, val title: String, val poster: String?) {
         val playlistId get() = season * 100 + episode
     }
-    private data class Voice(val name: String, val url: String)
+    private data class Voice(val name: String, val url: String) {
+        val isMp4 get() = URI(url).path.endsWith(".mp4", ignoreCase = true)
+    }
     private data class Rendition(val url: String, val format: ExtractorLinkType, val dimensions: ZonaTracks.Variant)
     private data class Player(@JsonProperty("file") val file: String? = null, @JsonProperty("subtitle") val subtitle: String? = null)
 
@@ -56,7 +58,9 @@ internal class LadybugProvider(baseUrl: String = "https://ledybag.website") : Qu
 
     override suspend fun load(url: String): LoadResponse = coroutineScope {
         if (url != seriesUrl) unavailable("неверный адрес мультсериала")
-        val html = readText(seriesUrl, limit = 1_000_000) ?: unavailable("каталог не ответил")
+        val html = readText(seriesUrl, limit = 1_000_000)
+            ?: readText(seriesUrl, limit = 1_000_000)
+            ?: unavailable("каталог не ответил")
         val episodes = Jsoup.parse(html, seriesUrl).select("a[href]").mapNotNull { anchor ->
             val link = anchor.absUrl("href")
             val title = anchor.selectFirst("h2")?.text()?.takeUnless(placeholder::matches) ?: return@mapNotNull null
@@ -92,8 +96,8 @@ internal class LadybugProvider(baseUrl: String = "https://ledybag.website") : Qu
         val found = java.util.concurrent.ConcurrentLinkedQueue<Pair<Voice, Rendition>>()
         withTimeoutOrNull(27_000) {
             coroutineScope {
-                for (voice in candidates) launch {
-                    if (URI(voice.url).path.endsWith(".mp4", ignoreCase = true)) {
+                for (voice in candidates.sortedByDescending(Voice::isMp4)) launch {
+                    if (voice.isMp4) {
                         limit.withPermit { mp4(voice.url, episode.url) }?.let { found.add(voice to it) }
                     } else {
                         val variants = limit.withPermit { hlsVariants(voice.url, episode.url) }
@@ -150,12 +154,17 @@ internal class LadybugProvider(baseUrl: String = "https://ledybag.website") : Qu
             val voice = name.trim().takeIf(String::isNotBlank) ?: return@mapNotNull null
             val path = mediaUrl(url)?.path ?: return@mapNotNull null
             if (!path.endsWith(".m3u8", true) && !path.endsWith(".mp4", true)) return@mapNotNull null
-            Voice(voice, url)
+            Voice(when {
+                voice.equals("TheDoctor Team", ignoreCase = true) -> "TheDoctor Team"
+                voice.equals("Английский", ignoreCase = true) -> "Английская"
+                voice.equals("Французский", ignoreCase = true) -> "Французская"
+                else -> voice
+            }, url)
         }.take(18).toList()
     }.distinct()
 
     private suspend fun hasPublishedMedia(episode: EpisodeInfo): Boolean = withTimeoutOrNull(12_000) {
-        val (files, streams) = voices(playlist(episode)).partition { URI(it.url).path.endsWith(".mp4", true) }
+        val (files, streams) = voices(playlist(episode)).partition(Voice::isMp4)
         files.take(3).any { mp4(it.url, episode.url) != null } ||
             streams.take(3).any { voice ->
                 hlsVariants(voice.url, episode.url).take(2).any { fullHls(it.url, episode.url) }
