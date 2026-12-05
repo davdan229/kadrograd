@@ -3,6 +3,7 @@ package ru.kadrograd
 // Adapted from lxnhere / resoul; see NOTICE.md (GPL-3.0).
 
 import com.fasterxml.jackson.annotation.JsonProperty
+import com.fasterxml.jackson.databind.JsonNode
 import com.lagradost.cloudstream3.Episode
 import com.lagradost.cloudstream3.ErrorLoadingException
 import com.lagradost.cloudstream3.HomePageResponse
@@ -57,10 +58,10 @@ class FilmixProvider(baseUrl: String) : QualityProvider() {
     )
 
     override val mainPage get() = mainPageOf(
-        "$mainUrl/films" to "Фильмы",
-        "$mainUrl/serials" to "Сериалы",
-        "$mainUrl/multfilms" to "Мультфильмы",
-        "$mainUrl/multserialy" to "Мультсериалы",
+        "$mainUrl/films" to CatalogLabels.movies,
+        "$mainUrl/serials" to CatalogLabels.series,
+        "$mainUrl/multfilms" to CatalogLabels.cartoons,
+        "$mainUrl/multserialy" to CatalogLabels.animatedSeries,
     )
 
     private val ua =
@@ -125,7 +126,7 @@ class FilmixProvider(baseUrl: String) : QualityProvider() {
             ?: this.selectFirst("div.short img")?.attr("src")
         val posterUrl = poster?.let { if (it.startsWith("http")) it else "$mainUrl$it" }
         val year = this.selectFirst(".item.year .item-content")?.text()?.toIntOrNull()
-        val isSeries = detectIsSeries(url)
+        val isSeries = detectIsSeries(url, this)
 
         return if (isSeries) {
             newTvSeriesSearchResponse(title, url, TvType.TvSeries) {
@@ -142,9 +143,18 @@ class FilmixProvider(baseUrl: String) : QualityProvider() {
         }
     }
 
-    private fun detectIsSeries(url: String): Boolean {
-        val u = url.lowercase()
-        return u.contains("/serial") || u.contains("/multserial") || u.contains("/serie")
+    private fun detectIsSeries(url: String, article: Element): Boolean {
+        val category = runCatching { java.net.URI(url).path.trim('/').substringBefore('/').lowercase() }.getOrNull()
+        return category in setOf("serial", "serials", "series", "serie", "multserial", "multserialy") ||
+            article.selectFirst(".short span.not-movie, [itemtype~=/(TVSeries|TVSeason|TVEpisode)$]") != null
+    }
+
+    private fun hasSeriesSchema(node: JsonNode): Boolean {
+        val type = node.path("@type")
+        val types = if (type.isArray) type.toList() else listOf(type)
+        return types.any { it.asText().substringAfterLast('/') in setOf("TVSeries", "TVSeason", "TVEpisode") } ||
+            node.path("@graph").any(::hasSeriesSchema) ||
+            node.get("mainEntity")?.takeIf(JsonNode::isObject)?.let(::hasSeriesSchema) == true
     }
 
     override suspend fun load(url: String): LoadResponse {
@@ -166,8 +176,11 @@ class FilmixProvider(baseUrl: String) : QualityProvider() {
             .find(article.selectFirst("time.date, .item.year .item-content")?.text().orEmpty())
             ?.value?.toIntOrNull()
         val tags = article.select(".item.category a, .item:contains(Жанр) a").map { it.text() }
-        val isSeries = detectIsSeries(url) ||
-            article.select(".short span.not-movie").isNotEmpty()
+        val isSeries = detectIsSeries(url, article) ||
+            doc.select("script[type=application/ld+json]").any { script ->
+                val data = tryParseJson<JsonNode>(script.data()) ?: return@any false
+                if (data.isArray) data.any(::hasSeriesSchema) else hasSeriesSchema(data)
+            }
 
         if (!isSeries) {
             return newMovieLoadResponse(title, url, TvType.Movie, FilmixLink(postId, false).toJson()) {
@@ -188,7 +201,7 @@ class FilmixProvider(baseUrl: String) : QualityProvider() {
                     val epNum = parseIndex(ep.title) ?: parseIndex(ep.id) ?: continue
                     if (!seenEpisodes.add(seasonNum to epNum)) continue
                     episodes += newEpisode(FilmixLink(postId, true, seasonNum, epNum).toJson(), {
-                        name = "Серия $epNum"; this.season = seasonNum; episode = epNum
+                        name = "${CatalogLabels.episode} $epNum"; this.season = seasonNum; episode = epNum
                     }, fix = false)
                 }
             }

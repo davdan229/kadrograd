@@ -21,7 +21,7 @@ class VibeProvider(baseUrl: String) : QualityProvider() {
     override val hasMainPage = true
     override val hasDownloadSupport = false
     override val supportedTypes = setOf(TvType.Movie, TvType.TvSeries, TvType.Cartoon, TvType.Anime, TvType.AnimeMovie)
-    override val mainPage = mainPageOf("films" to "Фильмы", "serial" to "Сериалы", "cartoon" to "Мультфильмы", "anime" to "Аниме")
+    override val mainPage get() = mainPageOf("films" to CatalogLabels.movies, "serial" to CatalogLabels.series, "cartoon" to CatalogLabels.cartoons, "anime" to CatalogLabels.anime)
 
     private fun kind(title: String, category: String = ""): TvType {
         val series = Regex("\\d+\\s*сезон", RegexOption.IGNORE_CASE).containsMatchIn(title) || category == "serial"

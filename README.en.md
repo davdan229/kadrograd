@@ -29,7 +29,7 @@ Extension updates come through the same repository.
 
 ### CloudStream with the bundled extension
 
-1. Download and open [CloudStream 1.0.0-beta.9 for Android](https://github.com/davdan229/kadrograd/releases/download/client-v1.0.0-beta.9/CloudStream-Kadrograd-1.0.0-beta.9.apk).
+1. Download and open [CloudStream 1.0.0-beta.10 for Android](https://github.com/davdan229/kadrograd/releases/download/client-v1.0.0-beta.10/CloudStream-Kadrograd-1.0.0-beta.10.apk).
 2. After installation, open the app and choose a Kadrograd source on the home screen.
 3. If you already have the Kadrograd build, install the new APK over it. Official CloudStream can remain installed alongside it.
 
@@ -41,7 +41,7 @@ Open **Search** and enable the sources you want in its filter. Stream options ap
 
 - **Quality and audio.** Choose an available combination in **Sources**. When a stream contains multiple tracks, use the player's **Audio** menu to switch tracks. The extension's **1080p and above only** filter is off by default. CloudStream's quality profile can also affect the available choices.
 - **4K and dubbing.** Card badges depend on provider data and CloudStream settings. The **4K Movies** row lists verified UHD streams. A badge on a series may refer to a particular episode.
-- **Downloads.** The APK's download button opens the available quality and audio choices. Download support and available options depend on the provider and stream format.
+- **Downloads.** The APK lets you choose from available resolutions and audio tracks, then choose a subtitle track or download without one. Saved subtitles can be turned on or off during offline playback.
 - **Subtitles.** Choose a subtitle track in the player when the provider supplies one.
 - **Aspect ratio.** Use **Fit** in the player to preserve the original aspect ratio.
 
@@ -65,7 +65,7 @@ Include the extension and client versions, source, title, season and episode if 
 
 ## Development
 
-[Extension release](https://github.com/davdan229/kadrograd/releases/tag/v1.2.1) · [CloudStream 1.0.0-beta.9](https://github.com/davdan229/kadrograd/releases/tag/client-v1.0.0-beta.9)
+[Extension release](https://github.com/davdan229/kadrograd/releases/tag/v1.2.2) · [CloudStream 1.0.0-beta.10](https://github.com/davdan229/kadrograd/releases/tag/client-v1.0.0-beta.10)
 
 - [Architecture, source layout, extension build, and versioning](docs/architecture.en.md)
 - [Upstream CloudStream, client changes, and Android checks](client/README.en.md)

@@ -1,6 +1,6 @@
 // CloudStream uses a monotonically increasing integer to find updates.
-version = 39
-val releaseVersion = "1.2.1"
+version = 40
+val releaseVersion = "1.2.2"
 cloudstream {
     description = "Кадроград $releaseVersion. Русскоязычные каталоги кино, сериалов и аниме. Регион: Россия."
     authors = listOf("davdan229", "hexated", "lxnhere")

@@ -349,11 +349,45 @@ dependencies {
                         resume?.let { DownloadResumePackage(info, it) }
                     }?.let { dpkg ->
                         downloadFromResume(dpkg)""")
-    changes[path] = text
+    changes[path] = replace_once(text,
+        "                        val downloadList = SubtitlesFragment.getDownloadSubsLanguageTagIETF()", """                        if (downloadItem.subtitleSelection != null) {
+                            val selected = DownloadSubtitles.choose(downloadItem.subtitleSelection, subs.orEmpty())
+                            if (downloadItem.subtitleSelection.label != null &&
+                                (selected == null || !DownloadSubtitles.save(context, selected, getFileName(context, meta), folder))) {
+                                main { showToast(R.string.kadrograd_subtitle_download_failed, Toast.LENGTH_SHORT) }
+                            }
+                            return@ioSafe
+                        }
+                        val downloadList = SubtitlesFragment.getDownloadSubsLanguageTagIETF()""")
+    text = replace_once(changes[path], """                    } catch (_: CancellationException) {
+                        val fileName = getFileName(context, meta)""", """                    } catch (_: CancellationException) {
+                        if (downloadItem.subtitleSelection != null) return@ioSafe
+                        val fileName = getFileName(context, meta)""")
+    text = replace_once(text, """                this.downloadJob = ioSafe {
+                    startDownload(info, null)
+                }
+
+                // 1. Checks if the lang should be downloaded""", """                // 1. Checks if the lang should be downloaded""")
+    text = replace_once(text, """                        deleteMatchingSubtitles(context, info)
+                    }
+                }
+            } catch (e: Exception)""", """                        deleteMatchingSubtitles(context, info)
+                    }
+                }
+                this.downloadJob = ioSafe {
+                    startDownload(info, null)
+                }
+            } catch (e: Exception)""")
+    changes[path] = replace_once(text, """                    if (connectionResult.success) { // SUCCESS
+                        isCompleted = true""", """                    if (connectionResult.success) { // SUCCESS
+                        if (downloadQueueWrapper.downloadItem?.subtitleSelection?.label != null) {
+                            subtitleDownloadJob?.join()
+                        }
+                        isCompleted = true""")
 
     path = BASE + "utils/downloader/DownloadObjects.kt"
     text = replace_once(changes[path], '        @JsonProperty("subs") val subs: List<SubtitleData>? = null,',
-        '        @JsonProperty("subs") val subs: List<SubtitleData>? = null,\n        @JsonProperty("batchChoice") val batchChoice: BatchChoice? = null,')
+        '        @JsonProperty("subs") val subs: List<SubtitleData>? = null,\n        @JsonProperty("batchChoice") val batchChoice: BatchChoice? = null,\n        @JsonProperty("subtitleSelection") val subtitleSelection: SubtitleSelection? = null,')
     text = replace_once(text, '        @JsonProperty("linkHash") val linkHash : Int? = null',
         '''        @JsonProperty("linkHash") val linkHash : Int? = null,
         @JsonProperty("completedBytes") val completedBytes: Long? = null''')
@@ -361,6 +395,12 @@ dependencies {
         @JsonProperty("source") val source: String,
         @JsonProperty("quality") val quality: Int,
         @JsonProperty("voice") val voice: String,
+    )
+
+    data class SubtitleSelection(
+        @JsonProperty("label") val label: String? = null,
+        @JsonProperty("languageCode") val languageCode: String? = null,
+        @JsonProperty("url") val url: String? = null,
     )
 
     /** General data about the episode and show to start a download from. */""")
@@ -566,20 +606,45 @@ dependencies {
     }
 
     private fun acquireSingleSubtitle""")
-    text = replace_once(text, "    private var currentLoadLinkJob: Job? = null", """    fun chooseBatchDownload(episodes: List<ResultEpisode>) {
+    text = replace_once(text, "    private var currentLoadLinkJob: Job? = null", """    private fun chooseDownloadSubtitle(
+        tracks: List<SubtitleData>, forBatch: Boolean,
+        onSelected: (DownloadObjects.SubtitleSelection) -> Unit,
+    ) {
+        val offered = tracks.filter {
+            com.lagradost.cloudstream3.utils.downloader.DownloadSubtitles.extension(it) != null
+        }.distinctBy { it.getFixedUrl() to it.headers }
+        if (offered.isEmpty()) {
+            onSelected(DownloadObjects.SubtitleSelection())
+            return
+        }
+        postPopup(
+            txt(R.string.episode_action_download_subtitle),
+            listOf(txt(R.string.no_subtitles)) + offered.map { txt(it.name.trim()) },
+        ) { index ->
+            if (index == null) return@postPopup
+            val track = offered.getOrNull(index - 1)
+            onSelected(DownloadObjects.SubtitleSelection(track?.name?.trim(), track?.languageCode,
+                track?.getFixedUrl()?.takeUnless { forBatch }))
+        }
+    }
+
+    fun chooseBatchDownload(episodes: List<ResultEpisode>) {
         val first = episodes.firstOrNull() ?: return
         val response = currentResponse ?: return
         acquireSingleLink(first, LOADTYPE_INAPP_DOWNLOAD, txt(R.string.episode_action_download_mirror),
             forDownload = true, forBatch = true) { (result, index) ->
             val choice = com.lagradost.cloudstream3.utils.downloader.DownloadChoices.batchChoice(result.links[index])
                 ?: return@acquireSingleLink
-            episodes.forEach { episode ->
-                DownloadQueueManager.addToQueue(
-                    DownloadObjects.DownloadQueueItem(
-                        episode, response.isMovie(), response.name, response.type, response.posterUrl,
-                        response.apiName, response.getId(), response.url, batchChoice = choice
-                    ).toWrapper()
-                )
+            chooseDownloadSubtitle(result.subs, forBatch = true) { subtitles ->
+                episodes.forEach { episode ->
+                    DownloadQueueManager.addToQueue(
+                        DownloadObjects.DownloadQueueItem(
+                            episode, response.isMovie(), response.name, response.type, response.posterUrl,
+                            response.apiName, response.getId(), response.url, batchChoice = choice,
+                            subtitleSelection = subtitles,
+                        ).toWrapper()
+                    )
+                }
             }
         }
     }
@@ -587,11 +652,36 @@ dependencies {
     private var currentLoadLinkJob: Job? = null""")
     text = replace_once(text, "                    txt(R.string.episode_action_download_mirror)\n                ) { (result, index) ->",
         "                    txt(R.string.episode_action_download_mirror),\n                    forDownload = true\n                ) { (result, index) ->")
-    changes[path] = replace_once(text, "                            listOf(result.links[index]),\n                            result.subs,",
-        """                            com.lagradost.cloudstream3.utils.downloader.DownloadChoices.mirrors(
-                                result.links[index], result.links
-                            ),
-                            result.subs,""")
+    changes[path] = replace_once(text, """                    DownloadQueueManager.addToQueue(
+                        DownloadObjects.DownloadQueueItem(
+                            click.data,
+                            response.isMovie(),
+                            response.name,
+                            response.type,
+                            response.posterUrl,
+                            response.apiName,
+                            response.getId(),
+                            response.url,
+                            listOf(result.links[index]),
+                            result.subs,
+                        ).toWrapper()
+                    )
+                    showToast(
+                        R.string.download_started,
+                        Toast.LENGTH_SHORT
+                    )""", """                    chooseDownloadSubtitle(result.subs, forBatch = false) { subtitles ->
+                        DownloadQueueManager.addToQueue(
+                            DownloadObjects.DownloadQueueItem(
+                                click.data, response.isMovie(), response.name, response.type,
+                                response.posterUrl, response.apiName, response.getId(), response.url,
+                                com.lagradost.cloudstream3.utils.downloader.DownloadChoices.mirrors(
+                                    result.links[index], result.links
+                                ),
+                                result.subs, subtitleSelection = subtitles,
+                            ).toWrapper()
+                        )
+                        showToast(R.string.download_started, Toast.LENGTH_SHORT)
+                    }""")
 
     path = BASE + "ui/home/HomeViewModel.kt"
     text = replace_once(changes[path], "                    val items = data.value.mapNotNull { it?.items }.flatten()",

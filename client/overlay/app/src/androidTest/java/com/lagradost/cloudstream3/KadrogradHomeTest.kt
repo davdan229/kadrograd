@@ -90,6 +90,24 @@ class KadrogradHomeTest {
                         }
                     }
                 }
+                scenario.onActivity { activity ->
+                    val original = java.util.Locale.getDefault().toLanguageTag()
+                    try {
+                        for (name in listOf("Кадроград · AnimeVost", "Кадроград · AniLibria", "Кадроград · Zona")) {
+                            val source = checkNotNull(getApiFromNameNull(name))
+                            val sections = source.mainPage.map { it.data }
+                            for (language in listOf("fr", "en", "ru")) {
+                                CommonActivity.setLocale(activity, language)
+                                assertEquals(activity.getString(R.string.movies),
+                                    source.mainPage.single { it.data == "movies" }.name)
+                                assertEquals(sections, source.mainPage.map { it.data })
+                                assertEquals(name, source.name)
+                            }
+                        }
+                    } finally {
+                        CommonActivity.setLocale(activity, original)
+                    }
+                }
                 DataStoreHelper.homePreference = listOf(TvType.Movie)
                 BundledSources.migrateHomeTypes(context)
                 assertEquals(listOf(TvType.Movie), DataStoreHelper.homePreference)

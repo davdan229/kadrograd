@@ -17,8 +17,8 @@ class ZonaQualityLiveCheck {
         api.uhdIndexUrl = null
         val shelf = api.getMainPage(1, MainPageRequest("Фильмы в 4K", "verified-4k", false))
         val cards = shelf.items.single().list
-        assertEquals(BlenderUhd.films.map { it.slug }, cards.map { it.url.substringAfterLast('/') })
-        for (card in cards) {
+        assertTrue(cards.map { it.url.substringAfterLast('/') }.containsAll(BlenderUhd.films.map { it.slug }))
+        for (card in cards.filterNot { "/kadrograd-open/" in it.url }) {
             assertEquals(SearchQuality.FourK, card.quality)
             val details = api.load(card.url) as MovieLoadResponse
             val links = mutableListOf<ExtractorLink>()
@@ -26,6 +26,25 @@ class ZonaQualityLiveCheck {
             println("${card.name}: ${links.map { it.name }}")
             assertTrue("Expected 4K, 1080p and 720p for ${card.name}", links.map { it.quality }.containsAll(listOf(2160, 1080, 720)))
             assertTrue(links.all { it.type == ExtractorLinkType.VIDEO && URI(it.url).host == "upload.wikimedia.org" })
+        }
+    }
+
+    @Test fun studioFilmsHaveUsableUhdFilesAndVisibleCards() = runBlocking {
+        api.videoApiOrigins = emptyList()
+        api.uhdIndexUrl = null
+        val shelf = api.getMainPage(1, MainPageRequest("Фильмы в 4K", "verified-4k", false))
+        val cards = shelf.items.single().list.associateBy { it.url.substringAfterLast('/') }
+        for (edition in BlenderUhd.editions) {
+            val video = checkNotNull(BlenderUhd.uhd(edition.film)) { "No verified UHD file for ${edition.title}" }
+            assertTrue(video.variant.isFourK)
+            assertNotNull(video.cues)
+            val card = checkNotNull(cards[edition.film.slug])
+            assertEquals(SearchQuality.FourK, card.quality)
+            val details = api.load(card.url) as MovieLoadResponse
+            val links = mutableListOf<ExtractorLink>()
+            assertTrue(api.loadLinks(details.dataUrl, false, {}, links::add))
+            assertTrue(links.any { it.url == video.url && it.quality == 2160 && api.getVideoInterceptor(it) != null })
+            println("${card.name}: ${video.variant.dimensions}, ${video.size} bytes; ${links.map { it.quality }.distinct()}")
         }
     }
 

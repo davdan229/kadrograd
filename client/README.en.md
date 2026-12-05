@@ -4,11 +4,11 @@
 
 An Android app based on CloudStream 4.8.0 with the Kadrograd extension and a downloader for DASH and HLS streams with separate audio. The app preserves the CloudStream interface. Its application ID, `ru.kadrograd.cloudstream`, lets it install alongside official CloudStream.
 
-APK 1.0.0-beta.9 includes Kadrograd 1.2.1. The beta.8 to beta.9 upgrade was tested on Android 13 with app data preserved. [Download the APK](https://github.com/davdan229/kadrograd/releases/tag/client-v1.0.0-beta.9) · [Release checks](https://github.com/davdan229/kadrograd/actions/runs/47500783446).
+APK 1.0.0-beta.10 includes Kadrograd 1.2.2. The beta.8 to beta.9 upgrade was tested on Android 13 with app data preserved. [Download the APK](https://github.com/davdan229/kadrograd/releases/tag/client-v1.0.0-beta.10) · [beta.9 checks](https://github.com/davdan229/kadrograd/actions/runs/47500783446).
 
 ## Downloads and offline playback
 
-The download button opens the quality and audio picker for the available streams. Automatic selection remains a separate menu action. Downloads preserve the selected resolution and audio without re-encoding. Media3 saves VP9 and Opus to WebM, and compatible streams to MP4.
+The download button opens the quality and audio picker for the available streams. Next, select an available subtitle track or continue without one. Saved subtitles appear in the player menu when offline. Downloads preserve the selected resolution and audio without re-encoding. Media3 saves VP9 and Opus to WebM, and compatible streams to MP4.
 
 Pausing a DASH or separate-audio HLS download pauses network reads until it resumes. After a crash, the queue is preserved and an unfinished export can be restarted manually. Export needs free space in internal storage. The finished file is copied to your chosen folder.
 

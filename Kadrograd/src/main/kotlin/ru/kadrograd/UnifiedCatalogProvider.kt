@@ -20,14 +20,14 @@ internal class UnifiedCatalogProvider(private val sources: Map<String, MainAPI>)
     override val hasMainPage = true
     override val hasDownloadSupport get() = ClientCapabilities.adaptiveDownloads
     override val supportedTypes = sources.values.flatMap { it.supportedTypes }.toSet()
-    override val mainPage = mainPageOf(
-        "movies" to "Фильмы",
-        "series" to "Сериалы",
-        "movies/filter?genre=multfilm" to "Мультфильмы",
-        "series/filter?genre=multfilm" to "Мультсериалы",
-        "anime-series" to "Аниме-сериалы",
-        "anime-movies" to "Аниме-фильмы",
-        "verified-4k" to "Фильмы в 4K",
+    override val mainPage get() = mainPageOf(
+        "movies" to CatalogLabels.movies,
+        "series" to CatalogLabels.series,
+        "movies/filter?genre=multfilm" to CatalogLabels.cartoons,
+        "series/filter?genre=multfilm" to CatalogLabels.animatedSeries,
+        "anime-series" to CatalogLabels.animeSeries,
+        "anime-movies" to CatalogLabels.animeMovies,
+        "verified-4k" to CatalogLabels.uhdMovies,
     )
     private val catalog = "$mainUrl/catalog/"
 

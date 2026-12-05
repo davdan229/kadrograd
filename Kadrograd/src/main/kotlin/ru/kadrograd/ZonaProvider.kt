@@ -29,12 +29,12 @@ class ZonaProvider(baseUrl: String) : QualityProvider() {
     override val hasMainPage = true
     override val hasDownloadSupport get() = ClientCapabilities.adaptiveDownloads
     override val supportedTypes = setOf(TvType.Movie, TvType.TvSeries, TvType.Cartoon, TvType.Anime, TvType.AnimeMovie)
-    override val mainPage = mainPageOf(
-        "movies" to "Фильмы", "series" to "Сериалы",
-        "movies/filter?genre=multfilm" to "Мультфильмы",
-        "series/filter?genre=multfilm" to "Мультсериалы",
-        "series/filter?genre=anime" to "Аниме-сериалы", "movies/filter?genre=anime" to "Аниме-фильмы",
-        "verified-4k" to "Фильмы в 4K"
+    override val mainPage get() = mainPageOf(
+        "movies" to CatalogLabels.movies, "series" to CatalogLabels.series,
+        "movies/filter?genre=multfilm" to CatalogLabels.cartoons,
+        "series/filter?genre=multfilm" to CatalogLabels.animatedSeries,
+        "series/filter?genre=anime" to CatalogLabels.animeSeries, "movies/filter?genre=anime" to CatalogLabels.animeMovies,
+        "verified-4k" to CatalogLabels.uhdMovies
     )
     internal var videoApiOrigins = listOf("https://apiw1.mzona.net", "https://apir1.mzona.net")
     internal var streamApiOrigins = listOf("https://vsw01.zonasearch.com", "https://vsr01.zonasearch.com")
@@ -43,6 +43,7 @@ class ZonaProvider(baseUrl: String) : QualityProvider() {
         "https://kinopoiskapiunofficial.tech/images/posters/kp")
     internal var badges = QualityBadges()
     private val uhdCatalog = UhdCatalog()
+    private val studioEditions = BlenderUhd.editions.takeIf { baseUrl == "https://w1.zona.im" }.orEmpty()
     internal var uhdIndexUrl: String? = "https://raw.githubusercontent.com/davdan229/kadrograd/uhd-catalog/catalog.json"
         .takeIf { mainUrl == "https://w1.zona.im" }
     private val ua = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
@@ -128,6 +129,17 @@ class ZonaProvider(baseUrl: String) : QualityProvider() {
         require(page > 0)
         if (mainPage.none { it.data == request.data }) error("неизвестный раздел")
         if (request.data == "verified-4k") {
+            val studio = coroutineScope {
+                studioEditions.map { edition -> async {
+                    if (BlenderUhd.uhd(edition.film) == null) null else newMovieSearchResponse(
+                        edition.title, "$mainUrl/kadrograd-open/${edition.film.slug}", TvType.Cartoon, fix = false,
+                    ) {
+                        posterUrl = edition.poster
+                        year = edition.year
+                        quality = SearchQuality.FourK
+                    }
+                } }.awaitAll().filterNotNull()
+            }
             val prefix = "$mainUrl/movies/"
             val indexed = uhdCatalog.movies(uhdIndexUrl).associateBy { it.slug }
             val openCards = coroutineScope {
@@ -144,7 +156,9 @@ class ZonaProvider(baseUrl: String) : QualityProvider() {
                 .map { it.removePrefix(prefix) }.filter(::validSlug)
             val current = (indexed.keys + openCards.keys + movies).toList()
             val start = (page.toLong() - 1) * 12
-            val slugs = current.drop(start.coerceAtMost(current.size.toLong()).toInt()).take(12)
+            val featured = studio.drop(start.coerceAtMost(studio.size.toLong()).toInt()).take(12)
+            val startZona = (start - studio.size).coerceIn(0, current.size.toLong()).toInt()
+            val slugs = current.drop(startZona).take(12 - featured.size)
             val cards = coroutineScope {
                 val slots = Semaphore(3)
                 slugs.map { slug -> async {
@@ -162,7 +176,8 @@ class ZonaProvider(baseUrl: String) : QualityProvider() {
                     }
                 } }.awaitAll().filterNotNull()
             }
-            return newHomePageResponse(request.name, cards, hasNext = start + slugs.size < current.size)
+            return newHomePageResponse(request.name, featured + cards,
+                hasNext = start + featured.size + slugs.size < studio.size + current.size)
         }
         val url = "$mainUrl/api/${request.data}${if ('?' in request.data) '&' else '?'}page=$page"
         val result = try { json<Catalog>(url) }
@@ -338,6 +353,14 @@ class ZonaProvider(baseUrl: String) : QualityProvider() {
     }
 
     override suspend fun load(url: String): LoadResponse {
+        studioEditions.firstOrNull { url == "$mainUrl/kadrograd-open/${it.film.slug}" }?.let { edition ->
+            return newMovieLoadResponse(edition.title, url, TvType.Cartoon, url) {
+                posterUrl = edition.poster
+                plot = edition.plot
+                year = edition.year
+                duration = (edition.film.seconds + 30) / 60
+            }
+        }
         val (series, slug) = identity(url)
         val title = details(series, slug)
         val ref = mainUrl + pagePath(series, slug)
@@ -362,7 +385,7 @@ class ZonaProvider(baseUrl: String) : QualityProvider() {
                         if (data.kpId != title.kpId) return@withPermit
                         val published = data.episodes.filter { !it.banned && it.part > 0 }.map { episode ->
                             newEpisode(PlaybackRef(ref, title.kpId!!, season.part, episode.part).toJson(), {
-                                name = episode.title?.takeIf(String::isNotBlank) ?: "Серия ${episode.part}"
+                                name = episode.title?.takeIf(String::isNotBlank) ?: "${CatalogLabels.episode} ${episode.part}"
                                 this.season = season.part; this.episode = episode.part
                                 posterUrl = episode.cover?.takeIf(String::isNotBlank)
                             }, fix = false)
@@ -503,6 +526,19 @@ class ZonaProvider(baseUrl: String) : QualityProvider() {
     }
     override suspend fun loadSourceLinks(data: String, isCasting: Boolean, subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit): Boolean {
+        studioEditions.firstOrNull { data == "$mainUrl/kadrograd-open/${it.film.slug}" }?.let { edition ->
+            if (isCasting) return false
+            val available = BlenderUhd.choices(edition.film)
+            if (available.isEmpty()) error("видео киностудии недоступно через эту сеть")
+            for (video in available) {
+                callback(newExtractorLink(name, "Blender Studio · Оригинал · ${video.variant.dimensions} · ${video.container}",
+                    video.url, ExtractorLinkType.VIDEO) {
+                    quality = video.quality
+                    headers = BlenderUhd.headers
+                })
+            }
+            return true
+        }
         val stored = tryParseJson<PlaybackRef>(data) ?: return false
         val (series, slug) = identity(stored.page)
         if (stored.kpId <= 0 || (series && (stored.season == null || stored.episode == null || stored.season <= 0 || stored.episode <= 0))) return false

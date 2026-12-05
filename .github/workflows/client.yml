@@ -203,8 +203,8 @@ jobs:
       - name: Verify adaptive downloads on Android
         timeout-minutes: 25
         env:
-          KADROGRAD_UPGRADE_FROM: https://github.com/davdan229/kadrograd/releases/download/client-v1.0.0-beta.8/CloudStream-Kadrograd-1.0.0-beta.8.apk
-          KADROGRAD_UPGRADE_SHA256: 61d83e0ec6389a8ab26b5e2136a5b5fef05f2872ace6b215aecb4d6709b4ee5d
+          KADROGRAD_UPGRADE_FROM: https://github.com/davdan229/kadrograd/releases/download/client-v1.0.0-beta.9/CloudStream-Kadrograd-1.0.0-beta.9.apk
+          KADROGRAD_UPGRADE_SHA256: 18f093bd2a39f661b31099837a716b435872c733ad655784814290446054934e
           KADROGRAD_ANDROID_API: ${{ inputs.android_api || '35' }}
           KADROGRAD_CHECK_SUITE: ${{ inputs.check_suite || 'all' }}
           KADROGRAD_MOVIE_QUERY: ${{ inputs.movie_query }}

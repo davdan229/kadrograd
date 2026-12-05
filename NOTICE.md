@@ -19,3 +19,10 @@ Runtime-зависимости плагина предоставляет кли�
 Фильмы "Большой Бак", "Синтел" и "Слёзы стали" созданы Blender Foundation. Кадроград открывает опубликованные полные версии с оригинальными титрами. [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) · [Архив Wikimedia Commons](https://commons.wikimedia.org/wiki/Category:Blender_movies).
 
 Big Buck Bunny, Sintel, and Tears of Steel are © Blender Foundation. Kadrograd links to the published films with their original credits. [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) · [Wikimedia Commons archive](https://commons.wikimedia.org/wiki/Category:Blender_movies).
+
+
+"Заряд", "Наполовину полный" и "Сингулярность" созданы Blender Studio / Blender Foundation. Кадроград открывает полные версии из открытого архива с оригинальными титрами.
+
+Charge, Glass Half, and Singularity are by Blender Studio / Blender Foundation. Kadrograd links to complete archived editions with their original credits.
+
+- [Charge](https://commons.wikimedia.org/wiki/File:Charge_-_Blender_Open_Movie-full_movie.webm), [Glass Half](https://commons.wikimedia.org/wiki/File:Glass_Half_-_Blender_Open_Movie-full_movie.webm), [Singularity](https://commons.wikimedia.org/wiki/File:SINGULARITY_-_Blender_Open_Movie-full_movie.webm). [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).

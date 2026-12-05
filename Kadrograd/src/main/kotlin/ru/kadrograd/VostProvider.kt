@@ -31,7 +31,7 @@ class VostProvider(baseUrl: String) : QualityProvider() {
     override val hasMainPage = true
     override val hasDownloadSupport = true
     override val supportedTypes = setOf(TvType.Anime, TvType.AnimeMovie, TvType.OVA)
-    override val mainPage = animeHomePage
+    override val mainPage get() = animeHomePage
     private val probes = Semaphore(4)
     internal var infoEndpoint: String? = null
     internal var searchEndpoint: String? = null

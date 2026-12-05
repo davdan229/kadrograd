@@ -8,6 +8,7 @@ import android.net.ConnectivityManager
 import android.os.ParcelFileDescriptor
 import android.view.View
 import android.widget.TextView
+import androidx.media3.common.C
 import androidx.media3.ui.PlayerView
 import androidx.navigation.fragment.NavHostFragment
 import androidx.test.core.app.ActivityScenario
@@ -37,6 +38,10 @@ import com.lagradost.cloudstream3.utils.DOWNLOAD_HEADER_CACHE
 import com.lagradost.cloudstream3.utils.DataStore.getFolderName
 import com.lagradost.cloudstream3.plugins.PluginManager
 import com.lagradost.cloudstream3.services.DownloadQueueService
+import com.lagradost.cloudstream3.ui.player.DownloadFileGenerator
+import com.lagradost.cloudstream3.ui.player.ExtractorUri
+import com.lagradost.cloudstream3.ui.player.SubtitleData
+import com.lagradost.cloudstream3.ui.player.SubtitleOrigin
 import com.lagradost.cloudstream3.utils.downloader.AdaptiveDownload
 import com.lagradost.cloudstream3.utils.downloader.DownloadObjects
 import com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager
@@ -126,7 +131,7 @@ class AdaptiveDownloadTest {
     }
 
     internal suspend fun playFromDownloadsOffline(expectedWidth: Int, expectedHeight: Int, titleText: String = "Download fixture",
-        expectedPixelRatio: Float? = null) {
+        expectedPixelRatio: Float? = null, savedSubtitle: String? = null) {
         val connectivity = context.getSystemService(ConnectivityManager::class.java)
         val settings = PreferenceManager.getDefaultSharedPreferences(context)
         val seekKey = context.getString(R.string.double_tap_seek_time_key)
@@ -179,6 +184,42 @@ class AdaptiveDownloadTest {
                     }
                     player.pause()
                     view.showController()
+                }
+                if (savedSubtitle != null) {
+                    suspend fun selectSubtitle(label: String, enabled: Boolean) {
+                        var buttonVisible = false
+                        offline.onActivity {
+                            buttonVisible = it.findViewById<View>(R.id.player_sources_btt)?.isShown == true
+                        }
+                        if (!buttonVisible) {
+                            onView(withId(R.id.player_holder)).perform(GeneralClickAction(Tap.SINGLE, { view ->
+                                val location = IntArray(2)
+                                view.getLocationOnScreen(location)
+                                floatArrayOf(location[0] + view.width * 0.5f, location[1] + view.height * 0.3f)
+                            }, Press.FINGER))
+                        }
+                        onView(withId(R.id.player_sources_btt)).perform(click())
+                        onView(allOf(withText(containsString(label)), isDisplayed())).inRoot(isDialog()).perform(click())
+                        onView(withId(R.id.apply_btt)).inRoot(isDialog()).perform(click())
+                        withTimeout(12_000) {
+                            while (true) {
+                                var applied = false
+                                offline.onActivity {
+                                    val player = it.findViewById<PlayerView>(R.id.player_view)?.player
+                                    player?.playerError?.let { error -> throw AssertionError("Subtitle switch failed offline", error) }
+                                    applied = player != null && player.duration > 0 &&
+                                        player.currentTracks.groups.any { track ->
+                                            track.type == C.TRACK_TYPE_TEXT && track.isSelected
+                                        } == enabled
+                                }
+                                if (applied) break
+                                delay(100)
+                            }
+                        }
+                    }
+                    selectSubtitle(savedSubtitle, enabled = true)
+                    selectSubtitle(context.getString(R.string.no_subtitles), enabled = false)
+                    offline.onActivity { it.findViewById<PlayerView>(R.id.player_view)?.player?.pause() }
                 }
                 val timeBarId = androidx.media3.ui.R.id.exo_progress
                 val timeBar = allOf(withId(timeBarId), isDisplayed())
@@ -332,7 +373,13 @@ class AdaptiveDownloadTest {
                         }
                         requests.add(path)
                         val bytes = if (headers["x-fixture-auth"] == "selected") {
-                            runCatching { instrumentation.context.assets.open("adaptive$path").use { input -> input.readBytes() } }.getOrNull()
+                            when (path) {
+                                "/russian.vtt" -> "WEBVTT\n\n00:00:00.000 --> 00:01:00.000\nSaved Russian caption\n".toByteArray()
+                                "/english.vtt" -> "WEBVTT\n\n00:00:00.000 --> 00:01:00.000\nEnglish caption\n".toByteArray()
+                                else -> runCatching {
+                                    instrumentation.context.assets.open("adaptive$path").use { input -> input.readBytes() }
+                                }.getOrNull()
+                            }
                         } else null
                         val range = headers["range"]?.let { Regex("bytes=(\\d+)-(\\d*)").matchEntire(it) }
                         val start = range?.groupValues?.get(1)?.toIntOrNull() ?: 0
@@ -445,6 +492,14 @@ class AdaptiveDownloadTest {
                 override suspend fun loadLinks(data: String, isCasting: Boolean,
                     subtitleCallback: (SubtitleFile) -> Unit,
                     callback: (com.lagradost.cloudstream3.utils.ExtractorLink) -> Unit): Boolean {
+                    for ((label, path) in listOf(
+                        "Russian fixture" to "russian.vtt",
+                        "English fixture" to "english.vtt",
+                    )) {
+                        subtitleCallback(newSubtitleFile(label, "${server.origin}/$path") {
+                            headers = mapOf("X-Fixture-Auth" to "selected")
+                        })
+                    }
                     for (height in listOf(480, 720, 1080, 1440, 2160)) for (voice in listOf("Studio A", "Studio B")) {
                         callback(newExtractorLink(name, "$voice · $height", "${server.origin}/dash/manifest.mpd#$height-$voice", ExtractorLinkType.DASH) {
                             quality = height
@@ -511,6 +566,10 @@ class AdaptiveDownloadTest {
                     revealChoice("Studio B · 1080", towardEnd = false)
                     onView(allOf(withText(containsString("Studio B · 1080")), isCompletelyDisplayed()))
                         .inRoot(isDialog()).perform(click())
+                    onView(withText(R.string.no_subtitles)).inRoot(isDialog()).check(matches(isDisplayed()))
+                    onView(withText("English fixture")).inRoot(isDialog()).check(matches(isDisplayed()))
+                    assertTrue(VideoDownloadManager.currentDownloads.value.isEmpty())
+                    onView(withText("Russian fixture")).inRoot(isDialog()).perform(click())
                     withContext(Dispatchers.IO) { assertTrue("Queue service did not request video", waiting.await(20, TimeUnit.SECONDS)) }
                     downloadId = checkNotNull(DownloadQueueService.downloadInstances.value.singleOrNull()) {
                         "Queue entry disappeared: status=${VideoDownloadManager.downloadStatus}, files=${directory.walkTopDown().filter { it.isFile }.map { it.name }.toList()}"
@@ -563,12 +622,31 @@ class AdaptiveDownloadTest {
                     withTimeout(60_000) {
                         while (CloudStreamApp.getKey<DownloadObjects.DownloadedFileInfo>(VideoDownloadManager.KEY_DOWNLOAD_INFO, downloadId.toString()) == null) delay(100)
                     }
-                    val file = directory.walkTopDown().single { it.isFile }
+                    val file = directory.walkTopDown().single { it.isFile && !it.name.endsWith(".vtt") }
                     assertTracks(file, 1920, 1080)
+                    withTimeout(10_000) {
+                        while (directory.walkTopDown().none { it.isFile && it.name.endsWith(".vtt") &&
+                                it.readText().contains("Saved Russian caption") }) delay(100)
+                    }
+                    assertFalse(server.requests.contains("/english.vtt"))
+                    val info = CloudStreamApp.getKey<DownloadObjects.DownloadedFileInfo>(
+                        VideoDownloadManager.KEY_DOWNLOAD_INFO, downloadId.toString(),
+                    )!!
+                    val stored = VideoDownloadManager.getDownloadFileInfo(context, requireNotNull(downloadId))!!
+                    val localSubtitle = mutableListOf<SubtitleData>()
+                    val generator = DownloadFileGenerator(listOf(ExtractorUri(
+                        uri = stored.path, name = "Download fixture", id = downloadId, basePath = info.basePath,
+                        relativePath = info.relativePath, displayName = info.displayName,
+                    )))
+                    val requestsBefore = server.requests.size
+                    assertTrue(generator.generateLinks(false, emptySet(), {}, localSubtitle::add, 0, false))
+                    assertEquals(SubtitleOrigin.DOWNLOADED_FILE, localSubtitle.single().origin)
+                    assertEquals("Russian fixture", localSubtitle.single().originalName)
+                    assertEquals(requestsBefore, server.requests.size)
                     scenario.onActivity { assertFalse(it.isFinishing) }
                 }
                 val requestsBeforeOffline = server.requests.size
-                playFromDownloadsOffline(1920, 1080, expectedPixelRatio = 967f / 960f)
+                playFromDownloadsOffline(1920, 1080, expectedPixelRatio = 967f / 960f, savedSubtitle = "Russian fixture")
                 assertEquals(requestsBeforeOffline, server.requests.size)
                 if (InstrumentationRegistry.getArguments().getString("keepOfflineFixture") == "true") {
                     assertTrue(context.getSharedPreferences("kadrograd_offline_check", 0).edit()

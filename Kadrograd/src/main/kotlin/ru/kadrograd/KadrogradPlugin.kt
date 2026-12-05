@@ -15,6 +15,7 @@ import com.lagradost.cloudstream3.plugins.Plugin
 @CloudstreamPlugin
 class KadrogradPlugin : Plugin() {
     override fun load(context: Context) {
+        CatalogLabels.bind(context)
         val prefs = context.getSharedPreferences("kadrograd_settings_v1", Context.MODE_PRIVATE)
         val defaults = linkedMapOf("zona" to "https://w1.zona.im", "vibe" to "https://kinovibe.cc", "libria" to "https://anilibria.top", "vost_web" to "https://v14.vost.pw", "rezka" to "https://hdrezka-home.tv", "filmix" to "https://filmix.gg")
         fun saved(key: String) = StreamTools.origin(prefs.getString(key, defaults.getValue(key)).orEmpty()) ?: defaults.getValue(key)
@@ -56,9 +57,12 @@ class KadrogradPlugin : Plugin() {
                 setPadding(padding, padding / 2, padding, padding / 2)
             }
             content.addView(TextView(context).apply {
-                text = "Адреса источников можно заменить, если сайт переехал. Укажите основной HTTPS-адрес без пути. После сохранения обновите главную страницу.\n\nОзвучки, качество и субтитры зависят от выбранного источника."
+                text = CatalogLabels.custom(
+                    "Если сайт переехал, укажите его новый HTTPS-адрес без пути. После сохранения обновите главную страницу.",
+                    "If a source has moved, enter its new HTTPS address without a path. Reload the home page after saving.",
+                )
             })
-            val labels = mapOf("zona" to "Zona — современный сайт zona.im", "rezka" to "HDRezka", "filmix" to "Filmix", "libria" to "AniLibria", "vost_web" to "AnimeVost — зеркало сайта", "vibe" to "KinoVibe")
+            val labels = mapOf("zona" to "Zona (zona.im)", "rezka" to "HDRezka", "filmix" to "Filmix", "libria" to "AniLibria", "vost_web" to "AnimeVost", "vibe" to "KinoVibe")
             val inputs = defaults.mapValues { (key, _) ->
                 content.addView(TextView(context).apply { text = labels.getValue(key) })
                 EditText(context).apply {
@@ -69,34 +73,45 @@ class KadrogradPlugin : Plugin() {
                 }
             }
             val experimentalVibe = CheckBox(context).apply {
-                text = "KinoVibe: доступность зависит от сети (потребуется перезапуск приложения)"
+                text = CatalogLabels.custom(
+                    "KinoVibe (доступность зависит от сети, требуется перезапуск)",
+                    "KinoVibe (availability varies by network, restart required)",
+                )
                 isChecked = prefs.getBoolean("experimental_vibe", false)
                 content.addView(this)
             }
             val fullHd = CheckBox(context).apply {
-                text = "Только 1080p и выше"
+                text = CatalogLabels.custom("Только 1080p и выше", "1080p and above only")
                 isChecked = prefs.getBoolean(strictQualityKey,false)
                 content.addView(this)
             }
             val experimentalRezka = CheckBox(context).apply {
-                text = "HDRezka: нестабильный источник (потребуется перезапуск приложения)"
+                text = CatalogLabels.custom(
+                    "HDRezka (нестабильный источник, требуется перезапуск)",
+                    "HDRezka (unreliable source, restart required)",
+                )
                 isChecked = prefs.getBoolean("experimental_rezka", false)
                 content.addView(this)
             }
             val experimental = CheckBox(context).apply {
-                text = "Filmix: экспериментальный источник (потребуется перезапуск приложения)"
+                text = CatalogLabels.custom(
+                    "Filmix (экспериментальный источник, требуется перезапуск)",
+                    "Filmix (experimental source, restart required)",
+                )
                 isChecked = prefs.getBoolean("experimental_filmix", false)
                 content.addView(this)
             }
             val unified = CheckBox(context).apply {
-                text = "Единый каталог. Объединяет проверенные совпадения между источниками после перезапуска"
+                text = CatalogLabels.custom("Единый каталог (требуется перезапуск)", "Unified catalog (restart required)")
                 isChecked = prefs.getBoolean("unified_catalog", false)
                 content.addView(this)
             }
             val scroll = ScrollView(context).apply { addView(content) }
             val dialog = AlertDialog.Builder(context).setTitle("Кадроград · KG-RU-2026")
-                .setView(scroll).setPositiveButton("Сохранить", null).setNegativeButton("Отмена", null)
-                .setNeutralButton("Сбросить адреса") { _, _ ->
+                .setView(scroll)
+                .setPositiveButton(CatalogLabels.host("sort_save", "Сохранить", "Save"), null)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setNeutralButton(CatalogLabels.host("reset_btn", "Сбросить", "Reset")) { _, _ ->
                     prefs.edit().clear().apply()
                     rezka.changeMirror(defaults.getValue("rezka"))
                     filmix.mainUrl = defaults.getValue("filmix")
@@ -105,13 +120,20 @@ class KadrogradPlugin : Plugin() {
                     vibe.mainUrl = defaults.getValue("vibe")
                     zona.mainUrl = defaults.getValue("zona")
                     providers.forEach { it.fullHdOnly = false }
-                    Toast.makeText(context, "Адреса восстановлены. Перезапустите приложение для смены набора источников", Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, CatalogLabels.custom(
+                        "Настройки восстановлены. Перезапустите приложение.",
+                        "Defaults restored. Restart the app.",
+                    ), Toast.LENGTH_LONG).show()
                 }.create()
             dialog.setOnShowListener {
                 dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                     val values = inputs.mapValues { StreamTools.origin(it.value.text.toString()) }
                     if (values.values.any { it == null }) {
-                        inputs.forEach { (key, input) -> if (values[key] == null) input.error = "Нужен HTTPS-адрес, например https://example.org" }
+                        inputs.forEach { (key, input) ->
+                            if (values[key] == null) input.error = CatalogLabels.custom(
+                                "Укажите HTTPS-адрес без пути", "Enter an HTTPS address without a path",
+                            )
+                        }
                     } else {
                         val editor = prefs.edit()
                         editor.putBoolean("experimental_vibe", experimentalVibe.isChecked)

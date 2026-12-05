@@ -27,6 +27,7 @@ internal object BlenderUhd {
     val headers = mapOf("User-Agent" to "Kadrograd/1.1 (https://github.com/davdan229/kadrograd)")
 
     data class Film(val slug: String, val kpId: Int, val path: String, val seconds: Int, val mp4: String? = null)
+    data class Edition(val film: Film, val title: String, val year: Int, val poster: String, val plot: String)
     data class CueBlock(val start: Long, val bytes: ByteArray)
     data class Video(val url: String, val variant: ZonaTracks.Variant, val quality: Int, val size: Long,
         val cues: CueBlock? = null) {
@@ -37,6 +38,20 @@ internal object BlenderUhd {
             "https://distribution.bbb3d.renderfarming.net/video/mp4/bbb_sunflower_2160p_30fps_normal.mp4"),
         Film("sintel", 566766, "f/f1/Sintel_movie_4K.webm", 888),
         Film("slezy-stali", 694072, "1/10/Tears_of_Steel_in_4k_-_Official_Blender_Foundation_release.webm", 734),
+    )
+    val editions = listOf(
+        Edition(Film("charge", 0, "7/7a/Charge_-_Blender_Open_Movie-full_movie.webm", 263),
+            "Заряд (Charge)", 2022,
+            "https://studio.blender.org/files/public/thumbnail/34/34b00ffed48256e3a873c31c574e8f08/34b00ffed48256e3a873c31c574e8f08.jpg",
+            "В мире, где не хватает энергии, пожилой мужчина пробирается на завод батарей и сталкивается с охранным роботом."),
+        Edition(Film("glass-half", 0, "0/02/Glass_Half_-_Blender_Open_Movie-full_movie.webm", 193),
+            "Наполовину полный (Glass Half)", 2015,
+            "https://studio.blender.org/files/public/thumbnail/ca/e4/cae4b30a27c3a0fe21d494d20b4fce83_m.webp",
+            "Два посетителя галереи спорят об искусстве, пока не находят картину, которая нравится обоим."),
+        Edition(Film("singularity", 0, "f/f2/SINGULARITY_-_Blender_Open_Movie-full_movie.webm", 391),
+            "Сингулярность (Singularity)", 2026,
+            "https://studio.blender.org/files/public/thumbnail/b0/e4/b0e42f5463a4dba3adf6386d9dd0f048_m.webp",
+            "Космическое событие разрушает ледяной дом маленького существа. Оно ищет убежище среди светящихся обитателей космоса."),
     )
 
     suspend fun uhd(film: Film): Video? = officialMp4(film) ?: verify("$origin/${film.path}", 2160, film.seconds)
@@ -280,7 +295,7 @@ internal object BlenderUhd {
             if (cluster.end - cluster.start < 32) return null
             val tracks = segment.child(0x1654ae6b)?.children()?.filter { it.id == 0xae }?.toList() ?: return null
             if (tracks.none { it.child(0x83)?.unsigned() == 2L && it.codec() in setOf("A_VORBIS", "A_OPUS") }) return null
-            val video = tracks.firstOrNull { it.child(0x83)?.unsigned() == 1L && it.codec() in setOf("V_VP8", "V_VP9") }
+            val video = tracks.firstOrNull { it.child(0x83)?.unsigned() == 1L && it.codec() in setOf("V_VP8", "V_VP9", "V_AV1") }
                 ?.child(0xe0) ?: return null
             val width = video.child(0xb0)?.unsigned()?.takeIf { it in 1..8192 }?.toInt() ?: return null
             val height = video.child(0xba)?.unsigned()?.takeIf { it in 1..8192 }?.toInt() ?: return null

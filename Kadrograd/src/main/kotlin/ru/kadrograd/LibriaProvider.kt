@@ -18,7 +18,7 @@ class LibriaProvider(baseUrl: String) : QualityProvider() {
     override val hasMainPage = true
     override val hasDownloadSupport = true
     override val supportedTypes = setOf(TvType.Anime, TvType.AnimeMovie, TvType.OVA)
-    override val mainPage = animeHomePage
+    override val mainPage get() = animeHomePage
     private val api get() = "$mainUrl/api/v1"
 
     private fun kind(release: Release) = when (release.type?.value) {
@@ -80,7 +80,7 @@ class LibriaProvider(baseUrl: String) : QualityProvider() {
         val title = item.name?.main ?: throw ErrorLoadingException("AniLibria: отсутствует название")
         val episodes = item.episodes.sortedBy { it.ordinal }.map { ep ->
             newEpisode(EpisodeRef(id, ep.id).toJson(), {
-                name = ep.name?.takeIf { it.isNotBlank() } ?: "Серия ${ep.ordinal}"
+                name = ep.name?.takeIf { it.isNotBlank() } ?: "${CatalogLabels.episode} ${ep.ordinal}"
                 episode = ep.ordinal
                 posterUrl = image(ep.preview?.src)
             }, fix = false)

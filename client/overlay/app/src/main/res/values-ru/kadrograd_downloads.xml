@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="kadrograd_subtitle_download_failed">Не удалось скачать субтитры</string>
     <string name="saved_download_unverified">Сохранено: %1$s · полнота не проверена</string>
     <string name="saved_download_incomplete">Сохранено: %1$s · загрузка не завершена</string>
 </resources>
