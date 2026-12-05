@@ -12,6 +12,7 @@ import androidx.media3.common.C
 import androidx.media3.ui.PlayerView
 import androidx.navigation.fragment.NavHostFragment
 import androidx.test.core.app.ActivityScenario
+import androidx.test.espresso.Espresso.onData
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.NoMatchingViewException
 import androidx.test.espresso.UiController
@@ -60,6 +61,7 @@ import org.junit.Test
 import org.junit.Before
 import org.junit.After
 import org.hamcrest.Matchers.allOf
+import org.hamcrest.Matchers.anything
 import org.hamcrest.Matchers.containsString
 import java.io.File
 import java.net.ServerSocket
@@ -186,7 +188,7 @@ class AdaptiveDownloadTest {
                     view.showController()
                 }
                 if (savedSubtitle != null) {
-                    suspend fun selectSubtitle(label: String, enabled: Boolean) {
+                    suspend fun selectSubtitle(label: String?) {
                         var buttonVisible = false
                         offline.onActivity {
                             buttonVisible = it.findViewById<View>(R.id.player_sources_btt)?.isShown == true
@@ -204,7 +206,12 @@ class AdaptiveDownloadTest {
                             button.requestRectangleOnScreen(android.graphics.Rect(0, 0, button.width, button.height), true)
                         }
                         onView(allOf(withId(R.id.player_sources_btt), isDisplayed())).perform(click())
-                        onView(allOf(withText(containsString(label)), isDisplayed())).inRoot(isDialog()).perform(click())
+                        if (label == null) {
+                            onData(anything()).inRoot(isDialog()).inAdapterView(withId(R.id.sort_subtitles))
+                                .atPosition(0).perform(click())
+                        } else {
+                            onView(allOf(withText(containsString(label)), isDisplayed())).inRoot(isDialog()).perform(click())
+                        }
                         onView(withId(R.id.apply_btt)).inRoot(isDialog()).perform(click())
                         withTimeout(12_000) {
                             while (true) {
@@ -215,15 +222,15 @@ class AdaptiveDownloadTest {
                                     applied = player != null && player.duration > 0 &&
                                         player.currentTracks.groups.any { track ->
                                             track.type == C.TRACK_TYPE_TEXT && track.isSelected
-                                        } == enabled
+                                        } == (label != null)
                                 }
                                 if (applied) break
                                 delay(100)
                             }
                         }
                     }
-                    selectSubtitle(savedSubtitle, enabled = true)
-                    selectSubtitle(context.getString(R.string.no_subtitles), enabled = false)
+                    selectSubtitle(savedSubtitle)
+                    selectSubtitle(null)
                     offline.onActivity { it.findViewById<PlayerView>(R.id.player_view)?.player?.pause() }
                 }
                 val timeBarId = androidx.media3.ui.R.id.exo_progress
