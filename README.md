@@ -6,8 +6,8 @@
 
 | Что установить | Когда подходит | Выпуск |
 | --- | --- | --- |
-| **Расширение Кадроград** | Уже пользуетесь CloudStream. Добавляет каталоги, поиск и просмотр. | [Кадроград 1.1.1 · расширение .cs3](https://github.com/davdan229/kadrograd/releases/tag/v1.1.1) |
-| **CloudStream для Кадрограда** | Нужны встроенное расширение, скачивание из Zona и выбор качества и озвучки перед загрузкой. | [CloudStream 1.0.0-beta.6 · APK](https://github.com/davdan229/kadrograd/releases/tag/client-v1.0.0-beta.6) |
+| **Расширение Кадроград** | Уже пользуетесь CloudStream. Добавляет каталоги, поиск и просмотр. | [Кадроград 1.1.3 · расширение .cs3](https://github.com/davdan229/kadrograd/releases/tag/v1.1.3) |
+| **CloudStream для Кадрограда** | Нужны встроенное расширение, скачивание из Zona и выбор качества и озвучки перед загрузкой. | [CloudStream 1.0.0-beta.7 · APK](https://github.com/davdan229/kadrograd/releases/tag/client-v1.0.0-beta.7) |
 
 ### Расширение в обычном CloudStream
 
@@ -24,9 +24,9 @@
 
 ### CloudStream со встроенным расширением
 
-1. Скачайте и откройте [CloudStream-Kadrograd-1.0.0-beta.6.apk](https://github.com/davdan229/kadrograd/releases/download/client-v1.0.0-beta.6/CloudStream-Kadrograd-1.0.0-beta.6.apk).
+1. Скачайте и откройте [CloudStream-Kadrograd-1.0.0-beta.7.apk](https://github.com/davdan229/kadrograd/releases/download/client-v1.0.0-beta.7/CloudStream-Kadrograd-1.0.0-beta.7.apk).
 2. Запустите приложение и выберите источник Кадрограда на главной. Расширение входит в APK.
-3. Для обновления клиента установите следующий APK Кадрограда поверх текущего. Установка поверх beta.5 с сохранением данных проверена на Android 13.
+3. Для обновления клиента установите APK Кадрограда поверх текущего. Установка beta.7 поверх beta.6 с сохранением данных проверена на Android 13.
 
 APK Кадрограда устанавливается рядом с официальным CloudStream. Версия APK и версия расширения обновляются отдельно. [Устройство клиента и ограничения предварительного выпуска](client/).
 
