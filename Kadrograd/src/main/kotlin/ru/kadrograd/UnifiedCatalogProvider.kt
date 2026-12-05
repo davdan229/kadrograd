@@ -67,7 +67,9 @@ internal class UnifiedCatalogProvider(private val sources: Map<String, MainAPI>)
         val origin = URI(api.mainUrl)
         if (uri.scheme != origin.scheme || uri.rawAuthority != origin.rawAuthority) return null
         val path = uri.rawPath + (uri.rawQuery?.let { "?$it" } ?: "")
-        return CatalogPath(id, path).takeIf { validPath(it.path) && (id != "mosfilm" || CatalogFilms.byPath(it) != null) }
+        return CatalogPath(id, path).takeIf {
+            validPath(it.path) && (id != "mosfilm" || CatalogFilms.byPath(it) != null || it.path in MosfilmProvider.editions)
+        }
             ?.let { Hit(it, card) }
     }
 

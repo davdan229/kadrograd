@@ -27,12 +27,16 @@ internal data class CatalogFilm(
 }
 
 internal object CatalogFilms {
-    // Both releases were checked against the title, year and published runtime.
+    // The title, year and runtime match each paired release.
     private val films = listOf(
         CatalogFilm(4456630, "Владивосток", 2021, CatalogPath("zona", "/movies/vladivostok-2021"),
             CatalogPath("mosfilm", "/cinema/films/vladivostok/"), "6dd052a50f9a9d219092ef75f05f6607"),
         CatalogFilm(5101673, "Хитровка. Знак четырёх", 2023, CatalogPath("zona", "/movies/hitrovka-znak-chetyreh"),
             CatalogPath("mosfilm", "/cinema/films/khitrovka-znak-chetyryekh/"), "e4815c220252ceac0ea9c0460b8cf5bc"),
+        CatalogFilm(447688, "Палата №6", 2009, CatalogPath("zona", "/movies/palata-6-2009"),
+            CatalogPath("mosfilm", "/cinema/films/palata-6/"), "48be756b83375cacdb5a9b6bb81b0e89"),
+        CatalogFilm(79928, "Всадник по имени Смерть", 2004, CatalogPath("zona", "/movies/vsadnik-po-imeni-smert"),
+            CatalogPath("mosfilm", "/cinema/films/vsadnik-po-imeni-smert/"), "5c68e7af4a9ffb61b2dc99548fdae625"),
     )
     private val byKey = films.associateBy { it.key }
     private val byPath = films.flatMap { film -> film.paths.map { it to film } }.toMap()

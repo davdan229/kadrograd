@@ -26,6 +26,7 @@ class SourceInspectionCheck {
             "filmix" -> FilmixProvider("https://filmix.gg")
             "kinovibe" -> VibeProvider("https://kinovibe.cc")
             "ladybug" -> LadybugProvider()
+            "mosfilm" -> MosfilmProvider()
             else -> error("Unknown source")
         }
         fun normalized(value: String) = value.lowercase(java.util.Locale.ROOT).replace('ё', 'е')

@@ -28,7 +28,7 @@ internal class MosfilmProvider(
     override var mainUrl = baseUrl
     override var lang = "ru"
     override val hasDownloadSupport = true
-    override val supportedTypes = setOf(TvType.Movie)
+    override val supportedTypes = setOf(TvType.Movie, TvType.TvSeries)
 
     private val filmPath = Regex("""/cinema/films/[a-z0-9-]+/""")
     private val embedPath = Regex("""/play/embed/([a-f0-9]{32})/?""")
@@ -36,8 +36,9 @@ internal class MosfilmProvider(
     private val authorId = 25963146
 
     private data class Card(val title: String, val url: String, val year: Int?, val poster: String?)
-    private data class Page(val doc: Document, val card: Card, val id: String)
-    internal data class Playback(@JsonProperty("page") val page: String, @JsonProperty("id") val id: String)
+    private data class Page(val doc: Document, val card: Card, val ids: List<String>, val type: TvType)
+    internal data class Playback(@JsonProperty("page") val page: String, @JsonProperty("id") val id: String,
+        @JsonProperty("episode") val episode: Int? = null)
     private data class Access(@JsonProperty("allowed") val allowed: Boolean = false)
     private data class Author(@JsonProperty("id") val id: Int = 0)
     private data class Caption(@JsonProperty("url") val url: String?, @JsonProperty("title") val title: String?,
@@ -71,7 +72,7 @@ internal class MosfilmProvider(
                 val film = limit.withPermit {
                     try { page(candidate.url) } catch (_: ErrorLoadingException) { null }
                 } ?: return@async null
-                newMovieSearchResponse(film.card.title, film.card.url, TvType.Movie, fix = false) {
+                newMovieSearchResponse(film.card.title, film.card.url, film.type, fix = false) {
                     year = film.card.year ?: candidate.year
                     posterUrl = film.card.poster ?: candidate.poster
                 }
@@ -82,25 +83,42 @@ internal class MosfilmProvider(
     override suspend fun load(url: String): LoadResponse {
         val film = page(url) ?: unavailable("киностудия не указала полную версию на RUTUBE")
         val card = film.card
-        return newMovieLoadResponse(card.title, card.url, TvType.Movie, Playback(card.url, film.id).toJson()) {
-            year = card.year
-            posterUrl = card.poster
-            plot = film.doc.selectFirst(".lead-movie__descriptions")?.text()?.takeIf(String::isNotBlank)
-            score = Score.from10(film.doc.selectFirst(".lead-movie__features-rating-value")?.text()?.replace(',', '.')?.toDoubleOrNull())
-            tags = film.doc.information("Жанры").firstOrNull()?.select(".lead-movie__item-list a")?.map { it.text() }
-            addActors(film.doc.information("Актеры").firstOrNull()?.select(".lead-movie__item-list a")
-                ?.map { Actor(it.text()) }.orEmpty())
+        val result = if (film.type == TvType.TvSeries) {
+            val episodes = film.ids.mapIndexed { index, id ->
+                val part = index + 1
+                newEpisode(Playback(card.url, id, part).toJson(), {
+                    name = "Часть $part"
+                    season = 1
+                    episode = part
+                }, fix = false)
+            }
+            newTvSeriesLoadResponse(card.title, card.url, film.type, episodes)
+        } else {
+            newMovieLoadResponse(card.title, card.url, film.type, Playback(card.url, film.ids.single()).toJson())
         }
+        return result.apply { applyMetadata(film) }
+    }
+
+    private fun LoadResponse.applyMetadata(film: Page) {
+        year = film.card.year
+        posterUrl = film.card.poster
+        plot = film.doc.selectFirst(".lead-movie__descriptions")?.text()?.takeIf(String::isNotBlank)
+        score = Score.from10(film.doc.selectFirst(".lead-movie__features-rating-value")?.text()?.replace(',', '.')?.toDoubleOrNull())
+        tags = film.doc.information("Жанры").firstOrNull()?.select(".lead-movie__item-list a")?.map { it.text() }
+        addActors(film.doc.information("Актеры").firstOrNull()?.select(".lead-movie__item-list a")
+            ?.map { Actor(it.text()) }.orEmpty())
     }
 
     override suspend fun loadSourceLinks(data: String, isCasting: Boolean, subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit): Boolean = coroutineScope {
         val playback = tryParseJson<Playback>(data)?.takeIf { videoId.matches(it.id) } ?: return@coroutineScope false
-        val film = page(playback.page)?.takeIf { it.id == playback.id } ?: unavailable("ссылка на полный фильм изменилась")
-        val referer = "$videoOrigin/play/embed/${film.id}/"
-        val endpoint = "$videoOrigin/api/play/options/${film.id}/"
+        val film = page(playback.page) ?: unavailable("карточка недоступна")
+        val originalId = if (playback.episode == null) film.ids.singleOrNull() else film.ids.getOrNull(playback.episode - 1)
+        val id = playback.id.takeIf { it == originalId } ?: unavailable("ссылка на полную версию изменилась")
+        val referer = "$videoOrigin/play/embed/$id/"
+        val endpoint = "$videoOrigin/api/play/options/$id/"
         val options = read(endpoint, referer, 1_500_000)?.let { tryParseJson<Options>(it.second) }
-            ?.takeIf { it.access?.allowed == true && it.author?.id == authorId && it.video == film.id &&
+            ?.takeIf { it.access?.allowed == true && it.author?.id == authorId && it.video == id &&
                 it.hasVideo && !it.hidden && it.drm.isNullOrBlank() && it.durationMs >= 240_000 }
             ?: unavailable("видео недоступно через эту сеть")
         val playlistUrl = options.streams?.get("m3u8")?.takeIf(::isVideoUrl) ?: unavailable("нет публичного потока HLS")
@@ -139,16 +157,19 @@ internal class MosfilmProvider(
         val doc = SourceHttp.get(name, url).document
         val title = doc.selectFirst("h1.lead-movie__title")?.text()?.takeIf(String::isNotBlank) ?: return null
         // The studio's "Смотреть фильм" modal is separate from the trailer.
-        val embed = doc.select(".modal-video-player__tab[data-tab-src]").mapNotNull { tab ->
+        val ids = doc.select(".modal-video-player__tab[data-tab-src]").mapNotNull { tab ->
             val target = absolute(url, tab.attr("data-tab-src"))
                 ?.takeIf { it.startsWith("$videoOrigin/") } ?: return@mapNotNull null
             embedPath.matchEntire(URI(target).path)?.groupValues?.get(1)
-        }.distinct().singleOrNull() ?: return null
+        }.distinct()
+        val published = editions[url.removePrefix(mainUrl)]
+        if (published != null && ids.toSet() != published.toSet()) return null
+        if (published == null && ids.size != 1) return null
         val year = doc.information("Дата выхода").firstOrNull()?.selectFirst(".lead-movie__item-value")?.text()?.toIntOrNull()
-        val poster = doc.selectFirst(".lead-movie__cover img[data-src], .lead-movie__cover img[src]")?.let {
-            absolute(url, it.attr(if (it.hasAttr("data-src")) "data-src" else "src"))
-        }
-        return Page(doc, Card(title, url, year, poster), embed)
+        val cover: Element? = doc.selectFirst(".lead-movie__cover img[data-src], .lead-movie__cover img[src]")
+        val poster = cover?.let { absolute(url, it.attr(if (it.hasAttr("data-src")) "data-src" else "src")) }
+        val type = if (published != null && published.size > 1) TvType.TvSeries else TvType.Movie
+        return Page(doc, Card(title, url, year, poster), published ?: ids, type)
     }
 
     private fun Document.information(label: String): List<Element> = select(".lead-movie__item").filter {
@@ -202,4 +223,15 @@ internal class MosfilmProvider(
     }
 
     private fun unavailable(detail: String): Nothing = throw ErrorLoadingException("Мосфильм: $detail")
+
+    companion object {
+        // The studio keeps its feature-film edit and the eight-episode television cut on separate pages.
+        internal val editions = mapOf(
+            "/cinema/films/anna-karenina-chetyryekhseriynyy-film/" to listOf(
+                "5115847ea90aa493dae6421289f36830", "2b8e4afc36ff1c3c0da93007c2507bcb",
+                "0b73d5d4d1b2e7ed9866af1f9233733a", "1b6705254dcf9e0205f0ef17ce94e751",
+            ),
+            "/cinema/films/mosfilm-100-let-v-kino/" to listOf("4ebd8fc7438cfc034fe8d2e5c6dd8517"),
+        )
+    }
 }

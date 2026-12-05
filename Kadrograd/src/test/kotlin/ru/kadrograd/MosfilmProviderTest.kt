@@ -2,6 +2,8 @@ package ru.kadrograd
 
 import com.lagradost.cloudstream3.ErrorLoadingException
 import com.lagradost.cloudstream3.MovieLoadResponse
+import com.lagradost.cloudstream3.TvSeriesLoadResponse
+import com.lagradost.cloudstream3.utils.AppUtils.tryParseJson
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.Dispatcher
@@ -12,6 +14,27 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MosfilmProviderTest {
+    @Test fun keepsThePublishedOrderOfPartsAndRejectsAMismatchedPart() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val base = server.url("/").toString().trimEnd('/')
+            val edition = MosfilmProvider.editions.entries.single { it.value.size == 4 }
+            val page = base + edition.key
+            val html = edition.value.reversed().joinToString(
+                prefix = """<h1 class="lead-movie__title">Анна Каренина</h1>""", separator = "",
+            ) { """<div class="modal-video-player__tab" data-tab-src="$base/play/embed/$it/">RUTUBE</div>""" }
+            server.enqueue(MockResponse.Builder().body(html).build())
+            server.enqueue(MockResponse.Builder().body(html).build())
+            val source = MosfilmProvider(base, base)
+            val card = source.load(page) as TvSeriesLoadResponse
+            assertEquals(listOf(1, 2, 3, 4), card.episodes.map { it.episode })
+            assertEquals(edition.value, card.episodes.map { tryParseJson<MosfilmProvider.Playback>(it.data)?.id })
+            val forged = card.episodes.first().data.replace(edition.value.first(), edition.value.last())
+            assertTrue(runCatching { source.loadLinks(forged, false, {}, {}) }.exceptionOrNull() is ErrorLoadingException)
+            assertEquals(2, server.requestCount)
+        }
+    }
+
     @Test fun verifiesFullFilmAndFiltersUnauthorizedOrTruncatedSources() = runBlocking {
         MockWebServer().use { server ->
             server.start()
