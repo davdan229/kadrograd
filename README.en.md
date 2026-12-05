@@ -8,31 +8,34 @@ Movies, series, animation, and anime from Russian-language catalogs in CloudStre
 
 ## Installation
 
-| What to install | When to choose it | Release |
-| --- | --- | --- |
-| **Kadrograd extension** | You already use CloudStream and want the catalogs, search, and playback. | [Kadrograd 1.2.1 extension (.cs3)](https://github.com/davdan229/kadrograd/releases/tag/v1.2.1) |
-| **CloudStream for Kadrograd** | You want the built-in extension and a choice of quality and audio when downloading. | [CloudStream 1.0.0-beta.9 APK](https://github.com/davdan229/kadrograd/releases/tag/client-v1.0.0-beta.9) |
+- **CloudStream is already installed.** [Install the extension](#standard-cloudstream)
+- **You want the bundled extension and a choice of quality and audio when downloading.** [Download the APK](#cloudstream-with-the-bundled-extension)
 
-### Extension for standard CloudStream
+### Standard CloudStream
+
+[Open the repository in CloudStream](https://cs.repo/?raw.githubusercontent.com/davdan229/kadrograd/main/repo.json). Confirm the repository in the app, then open it and install **Kadrograd (Кадроград)**.
+
+If the link does not open the app, add the repository manually.
 
 1. In CloudStream, go to **Settings → Extensions → Add repository**.
-2. Paste the repository address.
+2. Paste this address into **Repository URL** and confirm.
 
    ```text
    https://raw.githubusercontent.com/davdan229/kadrograd/main/repo.json
    ```
 
-3. Install **Kadrograd**. Extension updates come through the same repository.
+3. Open the **Кадроград** repository, select **Kadrograd (Кадроград)**, and tap **Install**.
+4. Open the source selector on the CloudStream home screen and choose a Kadrograd source.
 
-[Open the repository in CloudStream](https://cs.repo/?raw.githubusercontent.com/davdan229/kadrograd/main/repo.json). The project identifier is `KG-RU-2026`.
+Extension updates come through the same repository.
 
 ### CloudStream with the bundled extension
 
-1. Download and open [CloudStream-Kadrograd-1.0.0-beta.9.apk](https://github.com/davdan229/kadrograd/releases/download/client-v1.0.0-beta.9/CloudStream-Kadrograd-1.0.0-beta.9.apk).
-2. Open the app and select a Kadrograd source on the home screen.
-3. To update the client, install the new Kadrograd APK over the previous one. The beta.7 to beta.8 upgrade was tested on Android 13 with app data preserved.
+1. Download and open [CloudStream 1.0.0-beta.9 for Android](https://github.com/davdan229/kadrograd/releases/download/client-v1.0.0-beta.9/CloudStream-Kadrograd-1.0.0-beta.9.apk).
+2. After installation, open the app and choose a Kadrograd source on the home screen.
+3. If you already have the Kadrograd build, install the new APK over it. Official CloudStream can remain installed alongside it.
 
-CloudStream for Kadrograd can be installed alongside official CloudStream. The APK and the extension have separate versions. [Client and build documentation](client/README.en.md).
+[Client documentation](client/README.en.md). The project identifier is `KG-RU-2026`.
 
 ## Search and playback
 
@@ -63,6 +66,8 @@ To search the unified catalog, enable **Единый каталог** in the ext
 Include the extension and client versions, source, title, season and episode if applicable, the error message, and whether a VPN was in use. [Report an issue](https://github.com/davdan229/kadrograd/issues).
 
 ## Development
+
+[Extension release](https://github.com/davdan229/kadrograd/releases/tag/v1.2.1) · [CloudStream 1.0.0-beta.9](https://github.com/davdan229/kadrograd/releases/tag/client-v1.0.0-beta.9)
 
 - [Architecture, source layout, extension build, and versioning](docs/architecture.en.md)
 - [Upstream CloudStream, client changes, and Android checks](client/README.en.md)
