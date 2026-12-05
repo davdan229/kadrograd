@@ -18,7 +18,10 @@ import org.jsoup.Jsoup
 import java.io.IOException
 import java.net.URI
 
-internal class LadybugProvider(baseUrl: String = "https://ledybag.website") : QualityProvider() {
+internal class LadybugProvider(
+    baseUrl: String = "https://ledybag.website",
+    private val catalogMirror: String = if (baseUrl == "https://ledybag.website") "https://ladyblog.click" else baseUrl,
+) : QualityProvider() {
     override var mainUrl = baseUrl
     override var name = "Кадроград · Леди Баг"
     override var lang = "ru"
@@ -43,6 +46,7 @@ internal class LadybugProvider(baseUrl: String = "https://ledybag.website") : Qu
     }
     private data class Rendition(val url: String, val format: ExtractorLinkType, val dimensions: ZonaTracks.Variant)
     private data class Player(@JsonProperty("file") val file: String? = null, @JsonProperty("subtitle") val subtitle: String? = null)
+    private data class Playlist(val referer: String, val players: List<Player>, val voices: List<Voice>)
 
     override suspend fun search(query: String): List<SearchResponse> {
         val title = TitleSearch.normalize(seriesTitle)
@@ -58,14 +62,16 @@ internal class LadybugProvider(baseUrl: String = "https://ledybag.website") : Qu
 
     override suspend fun load(url: String): LoadResponse = coroutineScope {
         if (url != seriesUrl) unavailable("неверный адрес мультсериала")
-        val html = readText(seriesUrl, limit = 1_000_000)
-            ?: readText(seriesUrl, limit = 1_000_000)
-            ?: unavailable("каталог не ответил")
-        val episodes = Jsoup.parse(html, seriesUrl).select("a[href]").mapNotNull { anchor ->
-            val link = anchor.absUrl("href")
-            val title = anchor.selectFirst("h2")?.text()?.takeUnless(placeholder::matches) ?: return@mapNotNull null
-            episodeInfo(link, title, anchor.selectFirst("img[src]")?.absUrl("src"))
-        }.distinctBy { it.season to it.episode }
+        val episodes = listOf(mainUrl, catalogMirror).firstNotNullOfOrNull { origin ->
+            val catalogUrl = "$origin/ep/"
+            val html = readText(catalogUrl, referer = catalogUrl, limit = 1_000_000) ?: return@firstNotNullOfOrNull null
+            Jsoup.parse(html, catalogUrl).select("a[href]").mapNotNull { anchor ->
+                val link = anchor.absUrl("href")
+                val episodeUrl = if (link.startsWith("$catalogMirror/")) mainUrl + link.removePrefix(catalogMirror) else link
+                val title = anchor.selectFirst("h2")?.text()?.takeUnless(placeholder::matches) ?: return@mapNotNull null
+                episodeInfo(episodeUrl, title, anchor.selectFirst("img[src]")?.absUrl("src"))
+            }.distinctBy { it.season to it.episode }.takeIf(List<EpisodeInfo>::isNotEmpty)
+        } ?: unavailable("каталог не ответил")
         // The current season is listed before all episodes have been published. Its empty slots can contain trailers.
         val limit = Semaphore(4)
         val lastSeason = episodes.maxOfOrNull { it.season } ?: unavailable("нет опубликованных серий")
@@ -90,19 +96,18 @@ internal class LadybugProvider(baseUrl: String = "https://ledybag.website") : Qu
     override suspend fun loadSourceLinks(data: String, isCasting: Boolean, subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit): Boolean = coroutineScope {
         val episode = episodeInfo(data) ?: return@coroutineScope false
-        val players = playlist(episode)
+        val (referer, players, candidates) = playlist(episode) ?: unavailable("не удалось получить список озвучек")
         val limit = Semaphore(6)
-        val candidates = voices(players)
         val found = java.util.concurrent.ConcurrentLinkedQueue<Pair<Voice, Rendition>>()
         withTimeoutOrNull(27_000) {
             coroutineScope {
                 for (voice in candidates.sortedByDescending(Voice::isMp4)) launch {
                     if (voice.isMp4) {
-                        limit.withPermit { mp4(voice.url, episode.url) }?.let { found.add(voice to it) }
+                        limit.withPermit { mp4(voice.url, referer) }?.let { found.add(voice to it) }
                     } else {
-                        val variants = limit.withPermit { hlsVariants(voice.url, episode.url) }
+                        val variants = limit.withPermit { hlsVariants(voice.url, referer) }
                         for (rendition in variants) launch {
-                            if (limit.withPermit { fullHls(rendition.url, episode.url) }) found.add(voice to rendition)
+                            if (limit.withPermit { fullHls(rendition.url, referer) }) found.add(voice to rendition)
                         }
                     }
                 }
@@ -114,7 +119,7 @@ internal class LadybugProvider(baseUrl: String = "https://ledybag.website") : Qu
             val format = if (rendition.format == ExtractorLinkType.VIDEO) "MP4" else "HLS"
             callback(newExtractorLink(name, "$voice · ${rendition.dimensions.dimensions} · $format", rendition.url, rendition.format) {
                 quality = rendition.dimensions.playbackQuality
-                referer = episode.url
+                this.referer = referer
                 headers = userAgent
                 extractorData = mapOf("kind" to "ladybug-rendition-v1", "width" to rendition.dimensions.width,
                     "height" to rendition.dimensions.height, "voices" to mapOf("0" to voice)).toJson()
@@ -123,7 +128,7 @@ internal class LadybugProvider(baseUrl: String = "https://ledybag.website") : Qu
         players.flatMap { StreamTools.labeledUrls(it.subtitle.orEmpty()) }.distinct().filter { mediaUrl(it.url) != null }
             .forEach { subtitle ->
                 subtitleCallback(newSubtitleFile(subtitle.label, subtitle.url) {
-                    headers = userAgent + ("Referer" to episode.url)
+                    headers = userAgent + ("Referer" to referer)
                 })
             }
         true
@@ -143,10 +148,16 @@ internal class LadybugProvider(baseUrl: String = "https://ledybag.website") : Qu
         return uri.takeIf { it.host in mediaHosts || it.host.endsWith(".cdn.rumble.cloud") || it.host == URI(mainUrl).host }
     }
 
-    private suspend fun playlist(episode: EpisodeInfo): List<Player> =
-        readText("$mainUrl/php/get-playlists.php?ep=${episode.playlistId}", episode.url)?.let {
-            tryParseJson<List<Player>>(it)?.take(4)
-        }.orEmpty()
+    private suspend fun playlist(episode: EpisodeInfo): Playlist? = withTimeoutOrNull(7_500) {
+        val path = URI(episode.url).rawPath
+        listOf(mainUrl, catalogMirror).firstNotNullOfOrNull { origin ->
+            val referer = "$origin$path"
+            val players = readText("$origin/php/get-playlists.php?ep=${episode.playlistId}", referer, timeoutSeconds = 4)
+                ?.let { tryParseJson<List<Player>>(it)?.take(4) }
+                ?: return@firstNotNullOfOrNull null
+            voices(players).takeIf(List<Voice>::isNotEmpty)?.let { Playlist(referer, players, it) }
+        }
+    }
 
     private fun voices(players: List<Player>): List<Voice> = players.flatMap { player ->
         voiceFile.findAll(player.file.orEmpty()).mapNotNull { match ->
@@ -164,10 +175,11 @@ internal class LadybugProvider(baseUrl: String = "https://ledybag.website") : Qu
     }.distinct()
 
     private suspend fun hasPublishedMedia(episode: EpisodeInfo): Boolean = withTimeoutOrNull(12_000) {
-        val (files, streams) = voices(playlist(episode)).partition(Voice::isMp4)
-        files.take(3).any { mp4(it.url, episode.url) != null } ||
+        val playlist = playlist(episode) ?: return@withTimeoutOrNull false
+        val (files, streams) = playlist.voices.partition(Voice::isMp4)
+        files.take(3).any { mp4(it.url, playlist.referer) != null } ||
             streams.take(3).any { voice ->
-                hlsVariants(voice.url, episode.url).take(2).any { fullHls(it.url, episode.url) }
+                hlsVariants(voice.url, playlist.referer).take(2).any { fullHls(it.url, playlist.referer) }
             }
     } == true
 
@@ -217,8 +229,9 @@ internal class LadybugProvider(baseUrl: String = "https://ledybag.website") : Qu
     private fun resolveMedia(base: String, relative: String): String? = runCatching { URI(base).resolve(relative).toString() }
         .getOrNull()?.takeIf { mediaUrl(it) != null }
 
-    private suspend fun readText(url: String, referer: String = seriesUrl, limit: Long = 512_000): String? = try {
-        SourceHttp.readEndpoint(url, userAgent + ("Referer" to referer), 7) { raw ->
+    private suspend fun readText(url: String, referer: String = seriesUrl, limit: Long = 512_000,
+        timeoutSeconds: Long = 7): String? = try {
+        SourceHttp.readEndpoint(url, userAgent + ("Referer" to referer), timeoutSeconds) { raw ->
             val source = raw.body.source()
             if (source.request(limit + 1)) throw IOException("Media catalog response exceeds $limit bytes")
             source.readUtf8().trimStart('\uFEFF')
