@@ -13,10 +13,6 @@ Movies, series, animation, and anime from Russian-language catalogs in CloudStre
 
 ### Standard CloudStream
 
-[Open the repository in CloudStream](https://cs.repo/?raw.githubusercontent.com/davdan229/kadrograd/main/repo.json). Confirm the repository in the app, then open it and install **Kadrograd (Кадроград)**.
-
-If the link does not open the app, add the repository manually.
-
 1. In CloudStream, go to **Settings → Extensions → Add repository**.
 2. Paste this address into **Repository URL** and confirm.
 
@@ -26,6 +22,8 @@ If the link does not open the app, add the repository manually.
 
 3. Open the **Кадроград** repository, select **Kadrograd (Кадроград)**, and tap **Install**.
 4. Open the source selector on the CloudStream home screen and choose a Kadrograd source.
+
+On a PC, copy this address and paste it into CloudStream running in an Android emulator.
 
 Extension updates come through the same repository.
 
