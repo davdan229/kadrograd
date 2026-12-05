@@ -16,12 +16,12 @@ internal object CatalogLabels {
 
     fun custom(russian: String, english: String) = if (isRussian) russian else english
 
-    @Suppress("DiscouragedApi")
+    @Suppress("DEPRECATION", "DiscouragedApi")
     fun host(key: String, russian: String, english: String): String {
         val context = application ?: return russian
         val locale = Locale.getDefault()
         val config = context.resources.configuration
-        val resources = if (config.locales[0] == locale) context.resources else
+        val resources = if (config.locale == locale) context.resources else
             context.createConfigurationContext(Configuration(config).apply { setLocale(locale) }).resources
         val id = resources.getIdentifier(key, "string", context.packageName).takeIf { it != 0 }
             ?: resources.getIdentifier(key, "string", "com.lagradost.cloudstream3")

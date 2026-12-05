@@ -145,7 +145,7 @@ class FilmixProvider(baseUrl: String) : QualityProvider() {
 
     private fun detectIsSeries(url: String, article: Element): Boolean {
         val category = runCatching { java.net.URI(url).path.trim('/').substringBefore('/').lowercase() }.getOrNull()
-        return category in setOf("serial", "serials", "series", "serie", "multserial", "multserialy") ||
+        return category in setOf("serial", "serials", "series", "seria", "serie", "multserial", "multserialy") ||
             article.selectFirst(".short span.not-movie, [itemtype~=/(TVSeries|TVSeason|TVEpisode)$]") != null
     }
 

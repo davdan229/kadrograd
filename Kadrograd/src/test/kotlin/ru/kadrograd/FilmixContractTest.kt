@@ -26,6 +26,8 @@ class FilmixContractTest {
                             </script>
                             <article class="fullstory" data-id="123"><h1 class="name">Офис</h1></article>
                         """.trimIndent()
+                        "/seria/komedia-ser/123-office.html" ->
+                            """<article class="fullstory" data-id="123"><h1 class="name">Офис</h1></article>"""
                         "/124-movie.html" -> """
                             <script type="application/ld+json">{"@type":"Movie","name":"Пример"}</script>
                             <article class="fullstory" data-id="124"><h1 class="name">Пример</h1></article>
@@ -45,6 +47,8 @@ class FilmixContractTest {
             val qualities = mutableMapOf<String, Int>()
             assertTrue(provider.loadLinks(series.episodes.first().data, false, {}, { qualities[it.name] = it.quality }))
             assertEquals(setOf(720, 1080), qualities.values.toSet())
+            val category = provider.load("$origin/seria/komedia-ser/123-office.html") as TvSeriesLoadResponse
+            assertEquals(series.episodes.map { it.data }, category.episodes.map { it.data })
             assertTrue(provider.load("$origin/124-movie.html") is MovieLoadResponse)
         }
     }
