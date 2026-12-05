@@ -47,8 +47,13 @@ class KadrogradPlugin : Plugin() {
         if (prefs.getBoolean("experimental_filmix", false)) registerMainAPI(filmix)
         registerMainAPI(libria)
         registerMainAPI(vost)
-        if (prefs.getBoolean("unified_catalog", false)) registerMainAPI(catalog)
-        else registerMainAPI(ladybug)
+        if (prefs.getBoolean("unified_catalog", false)) {
+            registerMainAPI(catalog)
+        } else {
+            ladybug.searchThroughZona = true
+            zona.ladybugSeries = ladybug
+            registerMainAPI(ladybug)
+        }
 
         openSettings = {
             val padding = (20 * context.resources.displayMetrics.density).toInt()

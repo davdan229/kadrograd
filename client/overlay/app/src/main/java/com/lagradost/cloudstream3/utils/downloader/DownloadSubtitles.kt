@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.media3.common.MimeTypes
 import com.lagradost.cloudstream3.ui.player.SubtitleData
 import com.lagradost.cloudstream3.app
+import com.lagradost.cloudstream3.utils.downloader.DownloadObjects.DownloadedFileInfo
 import com.lagradost.cloudstream3.utils.downloader.DownloadObjects.SubtitleSelection
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -42,14 +43,16 @@ internal object DownloadSubtitles {
         return matches.distinctBy { it.getFixedUrl() to it.headers }.singleOrNull()
     }
 
-    suspend fun save(context: Context, track: SubtitleData, videoName: String, folder: String): Boolean {
+    suspend fun save(context: Context, track: SubtitleData, video: DownloadedFileInfo): Boolean {
         val format = extension(track) ?: return false
         val label = DownloadFileManagement.sanitizeFilename(track.name.filterNot(Char::isISOControl)).take(80)
+        val videoName = video.displayName.substringBeforeLast('.')
         val fileName = "$videoName $label".trimEnd()
-        val request = Request.Builder().url(track.getFixedUrl()).apply {
-            track.headers.forEach { (name, value) -> header(name, value) }
-        }.build()
         return try {
+            val base = DownloadFileManagement.basePathToFile(context, video.basePath) ?: return false
+            val request = Request.Builder().url(track.getFixedUrl()).apply {
+                track.headers.forEach { (name, value) -> header(name, value) }
+            }.build()
             val bytes = http.newCall(request).execute().use { response ->
                 val body = response.body
                 if (response.code != 200 || body.contentType()?.subtype == "html" ||
@@ -59,7 +62,7 @@ internal object DownloadSubtitles {
                 source.readByteArray().takeIf { it.isNotEmpty() } ?: return false
             }
             currentCoroutineContext().ensureActive()
-            val stream = VideoDownloadManager.setupStream(context, fileName, folder, format, tryResume = true)
+            val stream = VideoDownloadManager.setupStream(base, fileName, video.relativePath, format, tryResume = true)
             try {
                 stream.openNew().use { it.write(bytes) }
             } catch (error: IOException) {
@@ -68,6 +71,10 @@ internal object DownloadSubtitles {
             }
             true
         } catch (_: IOException) {
+            false
+        } catch (_: SecurityException) {
+            false
+        } catch (_: IllegalArgumentException) {
             false
         }
     }

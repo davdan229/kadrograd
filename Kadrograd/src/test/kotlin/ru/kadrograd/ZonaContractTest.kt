@@ -149,6 +149,20 @@ class ZonaContractTest {
         val changed = provider.getMainPage(1, MainPageRequest("Фильмы в 4K", "verified-4k", false))
         assertTrue(changed.items.single().list.isEmpty())
     }
+    @Test fun shortLadybugSearchFindsOneSeriesAndKeepsTheMovie() = runBlocking {
+        val series = LadybugProvider(base).apply { searchThroughZona = true }
+        provider.ladybugSeries = series
+        reply = { 200 to """<title>Результаты поиска</title>
+            <a title="Леди Баг и Супер-Кот" href="/tvseries/ladybug"><img alt="Леди Баг и Супер-Кот (2015)"></a>
+            <a title="Леди Баг и Супер-Кот" href="/movies/ladybug"><img alt="Леди Баг и Супер-Кот (2023)"></a>""" }
+        assertTrue(series.search("леди баг").isEmpty())
+        val result = provider.search("леди баг")
+        assertTrue(result.first() is TvSeriesSearchResponse)
+        assertEquals(listOf("$base/ep/", "$base/movies/ladybug"), result.map { it.url })
+        assertEquals(series.name, result.first().apiName)
+        reply = { 503 to "" }
+        assertEquals("$base/ep/", provider.search("леди баг").single().url)
+    }
     @Test fun emptySearchRetriesShorterQueriesAndOnlyReturnsCloseTitles() = runBlocking {
         reply = { request ->
             val cards = if (request.url.pathSegments.last() == "мента") """

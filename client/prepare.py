@@ -349,39 +349,57 @@ dependencies {
                         resume?.let { DownloadResumePackage(info, it) }
                     }?.let { dpkg ->
                         downloadFromResume(dpkg)""")
-    changes[path] = replace_once(text,
-        "                        val downloadList = SubtitlesFragment.getDownloadSubsLanguageTagIETF()", """                        if (downloadItem.subtitleSelection != null) {
-                            val selected = DownloadSubtitles.choose(downloadItem.subtitleSelection, subs.orEmpty())
-                            if (downloadItem.subtitleSelection.label != null &&
-                                (selected == null || !DownloadSubtitles.save(context, selected, getFileName(context, meta), folder))) {
-                                main { showToast(R.string.kadrograd_subtitle_download_failed, Toast.LENGTH_SHORT) }
-                            }
-                            return@ioSafe
-                        }
-                        val downloadList = SubtitlesFragment.getDownloadSubsLanguageTagIETF()""")
-    text = replace_once(changes[path], """                    } catch (_: CancellationException) {
-                        val fileName = getFileName(context, meta)""", """                    } catch (_: CancellationException) {
-                        if (downloadItem.subtitleSelection != null) return@ioSafe
-                        val fileName = getFileName(context, meta)""")
-    text = replace_once(text, """                this.downloadJob = ioSafe {
-                    startDownload(info, null)
+    text = replace_once(text, "import kotlinx.coroutines.flow.update",
+        "import kotlinx.coroutines.flow.getAndUpdate\nimport kotlinx.coroutines.flow.update")
+    text = replace_once(text, """            if (currentDownloads.value.contains(id)) { // IF IT IS ALREADY DOWNLOADING, RESUME IT
+                downloadEvent.invoke(id to DownloadActionType.Resume)
+                return
+            }
+
+            _currentDownloads.update { downloads ->
+                downloads + id
+            }""", """            val previouslyRunning = _currentDownloads.getAndUpdate { it + id }
+            if (id in previouslyRunning) {
+                downloadEvent.invoke(id to DownloadActionType.Resume)
+                return
+            }""")
+    text = replace_once(text, """            downloadResumePackage: DownloadResumePackage,
+            notificationCallback: (Int, Notification) -> Unit,""", """            downloadResumePackage: DownloadResumePackage,
+            subtitles: List<SubtitleData>? = downloadQueueWrapper.downloadItem?.subs,
+            notificationCallback: (Int, Notification) -> Unit,""")
+    text = replace_once(text, """        private suspend fun startDownload(
+            info: DownloadItem?,
+            pkg: DownloadResumePackage?
+        )""", """        private suspend fun startDownload(
+            info: DownloadItem?,
+            pkg: DownloadResumePackage?,
+            subtitles: List<SubtitleData>?,
+        )""")
+    text = replace_once(text, "                        downloadFromResume(dpkg) { id, notification ->",
+        "                        downloadFromResume(dpkg, subtitles) { id, notification ->")
+    text = replace_once(text, """                            DownloadResumePackage(info, null)
+                        ) { id, notification ->""", """                            DownloadResumePackage(info, null), subtitles,
+                        ) { id, notification ->""")
+    text = replace_once(text, "                    downloadFromResume(pkg) { id, notification ->",
+        "                    downloadFromResume(pkg, subtitles) { id, notification ->")
+    text = replace_once(text, """                    startDownload(info, null)
                 }
 
-                // 1. Checks if the lang should be downloaded""", """                // 1. Checks if the lang should be downloaded""")
-    text = replace_once(text, """                        deleteMatchingSubtitles(context, info)
-                    }
+                // 1. Checks if the lang should be downloaded""", """                    startDownload(info, null, subs)
                 }
-            } catch (e: Exception)""", """                        deleteMatchingSubtitles(context, info)
-                    }
-                }
-                this.downloadJob = ioSafe {
-                    startDownload(info, null)
-                }
-            } catch (e: Exception)""")
+
+                if (downloadItem.subtitleSelection != null) return
+
+                // 1. Checks if the lang should be downloaded""")
     changes[path] = replace_once(text, """                    if (connectionResult.success) { // SUCCESS
                         isCompleted = true""", """                    if (connectionResult.success) { // SUCCESS
-                        if (downloadQueueWrapper.downloadItem?.subtitleSelection?.label != null) {
-                            subtitleDownloadJob?.join()
+                        val selection = downloadQueueWrapper.downloadItem?.subtitleSelection
+                        if (selection?.label != null) {
+                            val track = DownloadSubtitles.choose(selection, subtitles.orEmpty())
+                            val file = context.getKey<DownloadedFileInfo>(KEY_DOWNLOAD_INFO, id.toString())
+                            if (track == null || file == null || !DownloadSubtitles.save(context, track, file)) {
+                                main { showToast(R.string.kadrograd_subtitle_download_failed, Toast.LENGTH_SHORT) }
+                            }
                         }
                         isCompleted = true""")
 
@@ -617,9 +635,14 @@ dependencies {
             onSelected(DownloadObjects.SubtitleSelection())
             return
         }
+        val counts = offered.groupingBy { it.originalName.trim() }.eachCount()
+        val labels = offered.map { track ->
+            val label = track.originalName.trim()
+            txt(if (counts[label] == 1) label else track.name.trim())
+        }
         postPopup(
             txt(R.string.episode_action_download_subtitle),
-            listOf(txt(R.string.no_subtitles)) + offered.map { txt(it.name.trim()) },
+            listOf(txt(R.string.no_subtitles)) + labels,
         ) { index ->
             if (index == null) return@postPopup
             val track = offered.getOrNull(index - 1)

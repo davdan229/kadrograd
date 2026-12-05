@@ -31,6 +31,7 @@ import com.lagradost.cloudstream3.plugins.PluginManager
 import com.lagradost.cloudstream3.plugins.RepositoryManager
 import com.lagradost.cloudstream3.plugins.BundledSources
 import com.lagradost.cloudstream3.ui.home.HomeViewModel
+import com.lagradost.cloudstream3.ui.search.SearchViewModel
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import kotlinx.coroutines.CompletableDeferred
@@ -71,11 +72,27 @@ class KadrogradHomeTest {
                 withTimeout(60_000) {
                     while (getApiFromNameNull("Кадроград · AnimeVost") == null) delay(100)
                 }
-                val ladybug = checkNotNull(getApiFromNameNull("Кадроград · Леди Баг"))
-                for (title in listOf("Леди Баг и Супер-Кот", "Miraculous: Tales of Ladybug & Cat Noir")) {
-                    val match = ladybug.search(title).orEmpty().single()
-                    assertEquals(TvType.Cartoon, match.type)
-                    assertEquals("https://ledybag.website/ep/", match.url)
+                lateinit var search: SearchViewModel
+                scenario.onActivity { search = ViewModelProvider(it)[SearchViewModel::class.java] }
+                search.reloadRepos()
+                val seriesUrl = "https://ledybag.website/ep/"
+                for (title in listOf("леди баг", "Miraculous: Tales of Ladybug & Cat Noir")) {
+                    search.searchAndCancel(title, setOf("Кадроград · Zona"))
+                    withTimeout(20_000) {
+                        while (true) {
+                            var found = false
+                            scenario.onActivity {
+                                val result = search.searchResponse.value
+                                val card = (result as? Resource.Success)?.value?.list
+                                    ?.singleOrNull { it.url == seriesUrl }
+                                found = card?.let {
+                                    it.type == TvType.Cartoon && it.apiName == "Кадроград · Леди Баг"
+                                } ?: false
+                            }
+                            if (found) break
+                            delay(100)
+                        }
+                    }
                 }
                 for (name in listOf("Кадроград · AnimeVost", "Кадроград · AniLibria", "Кадроград · Zona")) {
                     onView(allOf(withId(R.id.home_api_fab), isDisplayed())).perform(click())

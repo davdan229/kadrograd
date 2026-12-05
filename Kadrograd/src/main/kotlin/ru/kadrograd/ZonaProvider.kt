@@ -23,6 +23,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
 class ZonaProvider(baseUrl: String) : QualityProvider() {
+    internal var ladybugSeries: LadybugProvider? = null
     override var mainUrl = baseUrl
     override var name = "Кадроград · Zona"
     override var lang = "ru"
@@ -225,6 +226,20 @@ class ZonaProvider(baseUrl: String) : QualityProvider() {
     override suspend fun search(query: String): List<SearchResponse> {
         val input = query.trim()
         if (input.isBlank()) return emptyList()
+        val series = ladybugSeries?.findSeries(input).orEmpty()
+        if (series.isNotEmpty()) {
+            val seriesCard = series.single()
+            val results = withTimeoutOrNull(4_000) {
+                try { searchOnce(input) }
+                catch (_: ErrorLoadingException) { emptyList() }
+            }.orEmpty()
+            val filmTitle = TitleSearch.normalize(seriesCard.name)
+            return series + results.filterNot { result ->
+                val year = (result as? MovieSearchResponse)?.year ?: (result as? AnimeSearchResponse)?.year
+                result.type in setOf(TvType.TvSeries, TvType.Cartoon) && year == seriesCard.year &&
+                    TitleSearch.normalize(result.name) == filmTitle
+            }
+        }
         val results = searchOnce(input)
         val title = TitleSearch.normalize(input)
         if (results.any {

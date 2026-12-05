@@ -28,7 +28,8 @@ internal class LadybugProvider(
     override var name = "Кадроград · Леди Баг"
     override var lang = "ru"
     override val hasDownloadSupport = true
-    override val supportedTypes = setOf(TvType.Cartoon)
+    override val supportedTypes = setOf(TvType.Cartoon, TvType.TvSeries)
+    internal var searchThroughZona = false
 
     private val seriesTitle = "Леди Баг и Супер-Кот"
     private val normalizedTitle = TitleSearch.normalize(seriesTitle)
@@ -62,12 +63,15 @@ internal class LadybugProvider(
     private data class Player(@JsonProperty("file") val file: String? = null, @JsonProperty("subtitle") val subtitle: String? = null)
     private data class Playlist(val referer: String, val players: List<Player>, val voices: List<Voice>)
 
-    override suspend fun search(query: String): List<SearchResponse> {
+    override suspend fun search(query: String): List<SearchResponse> =
+        if (searchThroughZona) emptyList() else findSeries(query)
+
+    internal fun findSeries(query: String): List<TvSeriesSearchResponse> {
         val input = seriesSuffix.replace(seriesPrefix.replace(TitleSearch.normalize(query), ""), "")
         if (input.length < 4 || (!normalizedTitle.startsWith("$input ") && seriesAliases.none {
                 it == input || TitleSearch.distance(input, it) != null
             })) return emptyList()
-        return listOf(newMovieSearchResponse(seriesTitle, seriesUrl, TvType.Cartoon) {
+        return listOf(newTvSeriesSearchResponse(seriesTitle, seriesUrl, TvType.Cartoon) {
             year = 2015
             posterUrl = seriesPoster
         })

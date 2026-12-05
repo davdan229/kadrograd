@@ -18,7 +18,7 @@ class LadybugContractTest {
     @Test fun russianAndEnglishSearchesOpenTheSameCartoonSeries() = runBlocking {
         val provider = LadybugProvider()
         val canonical = provider.search("Леди Баг и Супер-Кот").single()
-        for (query in listOf("мультсериал Леди Баг и Супер-Кот", "Ледибаг и Кот Нуар", "Леди Баг сериал",
+        for (query in listOf("леди баг", "мультсериал Леди Баг и Супер-Кот", "Ледибаг и Кот Нуар", "Леди Баг сериал",
             "Miraculous Ladybug", "Ladybug and Cat Noir", "Miraculous: Tales of Ladybug & Cat Noir",
             "Miraculous: Tales of Ladybug and Cat Noir season 7", "Леди Баг и Супер-Кот 2015")) {
             assertEquals(query, canonical.url, provider.search(query).single().url)

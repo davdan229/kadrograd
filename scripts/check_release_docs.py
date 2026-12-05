@@ -40,7 +40,9 @@ def main():
         translation = path.name.replace(".en.", ".") if ".en." in path.name else f"{path.stem}.en.md"
         required = {f"]({translation})"}
         if path.parent == ROOT:
-            required.update((client_release, extension_release, apk, INSTALL_URL))
+            required.update((client_release, extension_release, apk))
+            if not re.search(r"```text[ \t]*\n[ \t]*" + re.escape(INSTALL_URL) + r"[ \t]*\n[ \t]*```", text):
+                errors.append(f"{guide}: put the repository URL in a copyable text block")
         if path.parent == ROOT / "client":
             required.update((client_release, extension_version, client["upstreamVersion"], client["revision"]))
         for value in required:
@@ -49,6 +51,8 @@ def main():
 
         for link in re.findall(r"\[[^\]\n]+\]\(([^)\s]+)\)", text):
             address = urlsplit(link)
+            if path.parent == ROOT and address.hostname == "cs.repo":
+                errors.append(f"{guide}: replace the browser-only cs.repo link with the repository URL")
             if not address.scheme and address.path and not (path.parent / unquote(address.path)).exists():
                 errors.append(f"{guide}: missing link target {link}")
             if link.startswith(f"{REPOSITORY}/releases/") and link not in {client_release, extension_release, apk}:
