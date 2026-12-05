@@ -8,9 +8,6 @@ Movies, series, animation, and anime from Russian-language catalogs in CloudStre
 
 ## Installation
 
-- **CloudStream is already installed.** [Install the extension](#standard-cloudstream)
-- **You want the bundled extension and a choice of quality and audio when downloading.** [Download the APK](#cloudstream-with-the-bundled-extension)
-
 ### Standard CloudStream
 
 1. In CloudStream, go to **Settings → Extensions → Add repository**.
