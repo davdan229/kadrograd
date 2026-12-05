@@ -1,7 +1,10 @@
-# Сторонний код
+# Сторонний код / Third-party notices
 
-Кадроград распространяется по GPL-3.0. Название и идентификатор проекта собственные; адаптеры HDRezka и Filmix доработаны на основе открытого кода.
+Кадроград распространяется по GPL-3.0. Адаптеры HDRezka и Filmix доработаны на основе открытого кода.
 
+Kadrograd is distributed under GPL-3.0. Its HDRezka and Filmix adapters build on the open-source projects listed below.
+
+- [recloudstream/cloudstream](https://github.com/recloudstream/cloudstream). Основа APK / Upstream Android client. [Закреплённая ревизия / Pinned revision](client/upstream.json).
 - [recloudstream/TestPlugins](https://github.com/recloudstream/TestPlugins), коммит `d87d65a16e1a1a7e895993b4e254dc00f0519dff`: шаблон сборки и Gradle wrapper; public domain согласно README.
 - [lxnhere/cloudstream-ruua-extensions](https://github.com/lxnhere/cloudstream-ruua-extensions), коммит `01bc2b2c76a56f73341c9af8a924ce3834b108ac`: исходные адаптеры HDRezka и Filmix, GPL-3.0. Авторы и предшествующие проекты: lxnhere, hexated, CakesTwix.
 - [resoul/filmix](https://github.com/resoul/filmix): исходный формат декодирования Filmix, на который ссылается адаптер lxnhere.
@@ -11,6 +14,8 @@
 
 В `build-logic/build.gradle.kts` зависимость Android Gradle Plugin обновлена до 8.13.2 для совместимости D8 с метаданными Kotlin 2.3.
 
-Runtime-зависимости плагина предоставляются клиентом Cloudstream; в `.cs3` не встраиваются сторонние JAR. HTTP-тесты используют MockWebServer (Square/OkHttp, Apache-2.0) только в тестовом окружении.
+Runtime-зависимости плагина предоставляет клиент CloudStream. HTTP-тесты используют MockWebServer (Square/OkHttp, Apache-2.0).
 
-Фильмы «Большой Бак», «Синтел» и «Слёзы стали» созданы Blender Foundation и распространяются по [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Zona открывает полные версии с оригинальными титрами из [архива Wikimedia Commons](https://commons.wikimedia.org/wiki/Category:Blender_movies).
+Фильмы "Большой Бак", "Синтел" и "Слёзы стали" созданы Blender Foundation. Кадроград открывает опубликованные полные версии с оригинальными титрами. [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) · [Архив Wikimedia Commons](https://commons.wikimedia.org/wiki/Category:Blender_movies).
+
+Big Buck Bunny, Sintel, and Tears of Steel are © Blender Foundation. Kadrograd links to the published films with their original credits. [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) · [Wikimedia Commons archive](https://commons.wikimedia.org/wiki/Category:Blender_movies).

@@ -7,6 +7,7 @@ import json
 import re
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 from urllib.parse import urljoin
 
 import requests
@@ -179,7 +180,7 @@ def filmix():
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--output', default='docs/source-check.json')
+    parser.add_argument('--output', default='dist/reports/source-check.json', type=Path)
     args = parser.parse_args()
     result = {'checked_at_utc':datetime.now(timezone.utc).isoformat(),
               'scope':'HTTP diagnostics from the build host; no Android device or Russian ISP verification', 'sources':{}}
@@ -189,7 +190,8 @@ def main():
         except Exception as error:
             result['sources'][name] = {'status':'unverified', 'error':re.sub(r'https?://\S+', '[URL]', str(error))[:350]}
         print(name, json.dumps(result['sources'][name], ensure_ascii=True), flush=True)
-    with open(args.output, 'w', encoding='utf-8') as handle:
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    with args.output.open('w', encoding='utf-8') as handle:
         json.dump(result, handle, ensure_ascii=False, indent=2)
 
 if __name__ == '__main__':

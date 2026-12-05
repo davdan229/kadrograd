@@ -69,4 +69,6 @@ for name, check in [('AniLibria',audit_libria),('HDRezka',audit_rezka)]:
         result['sources'][name] = {'status':'incomplete', 'error':re.sub(r'https?://\S+', '[URL]',str(error))[:250]}
     print(name, json.dumps(result['sources'][name],ensure_ascii=True),flush=True)
 
-Path('docs/catalog-audit.json').write_text(json.dumps(result,ensure_ascii=False,indent=2),encoding='utf-8')
+output = Path('dist/reports/catalog-audit.json')
+output.parent.mkdir(parents=True, exist_ok=True)
+output.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding='utf-8')
